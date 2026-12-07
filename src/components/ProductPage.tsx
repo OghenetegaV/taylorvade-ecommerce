@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useRef, useTransition } from "react";
 import Image from "next/image";
+import { Play } from "lucide-react";
+import { isVideoUrl } from "@/lib/media";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { useCurrency } from "@/lib/currency";
@@ -340,19 +342,35 @@ export default function ProductPage({
                       i === imgIdx ? "opacity-100 ring-1 ring-[#3a2e22]" : "opacity-60 hover:opacity-90"
                     }`}
                     style={{ aspectRatio: "2/3" }}>
-                    <Image src={src} alt={`${name} view ${i + 1}`} fill
-                      className="object-cover object-top" sizes="82px" />
+                    {isVideoUrl(src) ? (
+                      <>
+                        <video src={src} muted playsInline preload="metadata" aria-hidden
+                          className="absolute inset-0 w-full h-full object-cover object-top" />
+                        <span className="absolute inset-0 flex items-center justify-center">
+                          <span className="w-6 h-6 rounded-full bg-black/45 flex items-center justify-center">
+                            <Play size={11} className="text-white ml-[1px]" fill="currentColor" />
+                          </span>
+                        </span>
+                      </>
+                    ) : (
+                      <Image src={src} alt={`${name} view ${i + 1}`} fill
+                        className="object-cover object-top" sizes="82px" />
+                    )}
                   </button>
                 ))}
               </div>
               <div className="flex-1 relative overflow-hidden bg-[#f0eeeb]"
                 style={{ aspectRatio: "2/3" }}>
-                {currentImg && (
+                {currentImg && (isVideoUrl(currentImg) ? (
+                  <video key={currentImg} src={currentImg} autoPlay muted loop playsInline
+                    className="absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-200"
+                    style={{ opacity: imgFade ? 1 : 0 }} />
+                ) : (
                   <Image src={currentImg} alt={name} fill priority
                     className="object-cover object-top transition-opacity duration-200"
                     style={{ opacity: imgFade ? 1 : 0 }}
                     sizes="(max-width:1280px) 50vw, 700px" />
-                )}
+                ))}
               </div>
             </div>
 
@@ -363,8 +381,16 @@ export default function ProductPage({
                 <div key={i}
                   className="absolute inset-0 transition-opacity duration-300"
                   style={{ opacity: i === imgIdx ? 1 : 0, zIndex: i === imgIdx ? 1 : 0 }}>
-                  <Image src={src} alt={`${name} ${i + 1}`} fill priority={i === 0}
-                    className="object-cover object-top" sizes="100vw" />
+                  {isVideoUrl(src) ? (
+                    // Only the visible slide loads/plays, to spare mobile data.
+                    i === imgIdx && (
+                      <video src={src} autoPlay muted loop playsInline
+                        className="absolute inset-0 w-full h-full object-cover object-top" />
+                    )
+                  ) : (
+                    <Image src={src} alt={`${name} ${i + 1}`} fill priority={i === 0}
+                      className="object-cover object-top" sizes="100vw" />
+                  )}
                 </div>
               ))}
             </div>

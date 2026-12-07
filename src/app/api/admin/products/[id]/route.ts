@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin";
 import type { Prisma } from "@/generated/prisma/client";
+import { pickPrimaryIndex } from "@/lib/media";
 
 const TRANSITIONS: Record<string, string[]> = {
   PENDING:    ["PAID","CANCELLED"], PAID: ["PROCESSING","CANCELLED"],
@@ -166,9 +167,9 @@ async function syncImages(tx: Tx, productId: string, input: ImageInput[], produc
   const removedIds = existing.filter(i => !keepIds.has(i.id)).map(i => i.id);
   if (removedIds.length) await tx.productImage.deleteMany({ where: { id: { in: removedIds } } });
 
-  // Exactly one primary image: the one marked, else the first.
-  let primaryIdx = input.findIndex(i => i.isPrimary);
-  if (primaryIdx < 0) primaryIdx = 0;
+  // Exactly one primary, and it must be a photo (it's the thumbnail everywhere).
+  const primaryIdx = pickPrimaryIndex(input);
+  if (primaryIdx < 0) throw new UserError("Add at least one photo — the main image can't be a video.");
 
   for (const [position, img] of input.entries()) {
     const data = { url: img.url.trim(), position, isPrimary: position === primaryIdx };

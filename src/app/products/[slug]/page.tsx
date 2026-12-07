@@ -8,6 +8,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import ProductPage from "@/components/ProductPage";
 import prisma from "@/lib/prisma";
+import { isVideoUrl } from "@/lib/media";
 
 const SIZE_ORDER = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL", "One Size"];
 
@@ -117,7 +118,8 @@ export default async function ProductRoute({
       if (!seen.has(v.colorLabel)) {
         seen.add(v.colorLabel);
         colorMap.set(v.colorLabel, {
-          src: images[0] ?? "",
+          // Swatches are thumbnails, so use the first photo, never a video.
+          src: images.find(u => !isVideoUrl(u)) ?? "",
           colorLabel: v.colorLabel,
         });
       }

@@ -6,6 +6,8 @@ import prisma from "@/lib/prisma";
 import type { ApiResponse } from "@/types";
 import type { Prisma } from "@/generated/prisma/client";
 
+const SORTABLE = ["createdAt", "basePrice", "name"];
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
@@ -16,10 +18,13 @@ export async function GET(request: NextRequest) {
     const isNew     = searchParams.get("new") === "true";
     const featured  = searchParams.get("featured") === "true";
     const search    = searchParams.get("q");                         // name search
-    const sortBy    = searchParams.get("sort") ?? "createdAt";       // createdAt | basePrice
-    const order     = searchParams.get("order") ?? "desc";           // asc | desc
-    const page      = Math.max(1, parseInt(searchParams.get("page") ?? "1"));
-    const limit     = Math.min(48, parseInt(searchParams.get("limit") ?? "24"));
+    // Callers send `sortBy` (older ones `sort`). Only these fields are sortable.
+    const sortParam = searchParams.get("sortBy") ?? searchParams.get("sort") ?? "createdAt";
+    const sortBy    = SORTABLE.includes(sortParam) ? sortParam : "createdAt";
+    const order: Prisma.SortOrder = searchParams.get("order") === "asc" ? "asc" : "desc";
+    const page      = Math.max(1, parseInt(searchParams.get("page") ?? "1") || 1);
+    // The collection page fetches 60 and filters client-side, so allow that.
+    const limit     = Math.min(60, Math.max(1, parseInt(searchParams.get("limit") ?? "24") || 24));
     const skip      = (page - 1) * limit;
     // ──────────────────────────────────────────────────────────────
 
@@ -46,7 +51,8 @@ const where: Prisma.ProductWhereInput = {      isPublished: true,
         where,
         skip,
         take: limit,
-        orderBy: { [sortBy]: order as "asc" | "desc" },
+        // Secondary key keeps the order stable when prices or names tie.
+        orderBy: [{ [sortBy]: order }, { createdAt: "desc" }],
         include: {
           categories: { select: { id: true, name: true, slug: true } },
           images: {

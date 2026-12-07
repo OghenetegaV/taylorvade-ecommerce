@@ -9,10 +9,13 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowLeft, ArrowRight, Check, Plus, Trash2, Loader2,
-  UploadCloud, Star, AlertCircle, Sparkles, RefreshCw,
+  UploadCloud, Star, AlertCircle, Sparkles, RefreshCw, Film,
 } from "lucide-react";
 
-import { SIZES, uid, makeSku, uploadProductImage } from "../productForm";
+import {
+  SIZES, MEDIA_ACCEPT, uid, makeSku, uploadProductMedia, withPhotoPrimary,
+} from "../productForm";
+import { isVideoUrl, MAX_VIDEO_MB } from "@/lib/media";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 const STEPS = ["Basics", "Content", "Variants", "Images", "Publish"];
@@ -29,7 +32,7 @@ type ColorEntry = {
   hex:   string;
   sizes: Record<string, { enabled: boolean; stock: string; sku: string }>;
 };
-type ImgEntry = { key: string; url: string; uploading: boolean; isPrimary: boolean };
+type ImgEntry = { key: string; url: string; uploading: boolean; isPrimary: boolean; video: boolean };
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function slugify(s: string) {
@@ -247,30 +250,28 @@ export default function NewProductPage() {
 
   // ── Image helpers ──────────────────────────────────────────────────
   async function uploadFiles(files: FileList | File[]) {
-    const arr = Array.from(files).filter(f => f.type.startsWith("image/"));
+    const arr = Array.from(files).filter(f => f.type.startsWith("image/") || f.type.startsWith("video/"));
     for (const file of arr) {
       const key = uid();
-      setImages(prev => [...prev, { key, url: "", uploading: true, isPrimary: prev.length === 0 }]);
+      const video = file.type.startsWith("video/");
+      setImages(prev => withPhotoPrimary([...prev, { key, url: "", uploading: true, isPrimary: false, video }]));
       try {
-        const url = await uploadProductImage(file);
+        const url = await uploadProductMedia(file);
         setImages(prev => prev.map(img => img.key === key ? { ...img, url, uploading: false } : img));
       } catch (e) {
-        setImages(prev => prev.filter(img => img.key !== key));
+        setImages(prev => withPhotoPrimary(prev.filter(img => img.key !== key)));
         alert(e instanceof Error && e.message !== "Failed to fetch" ? e.message : "Upload failed — check your connection");
       }
     }
   }
   function addUrlImage() {
-    if (!urlInput.trim()) return;
-    setImages(prev => [...prev, { key: uid(), url: urlInput.trim(), uploading: false, isPrimary: prev.length === 0 }]);
+    const url = urlInput.trim();
+    if (!url) return;
+    setImages(prev => withPhotoPrimary([...prev, { key: uid(), url, uploading: false, isPrimary: false, video: isVideoUrl(url) }]));
     setUrlInput("");
   }
   function removeImage(key: string) {
-    setImages(prev => {
-      const next = prev.filter(img => img.key !== key);
-      if (next.length && !next.some(i => i.isPrimary)) next[0].isPrimary = true;
-      return [...next];
-    });
+    setImages(prev => withPhotoPrimary(prev.filter(img => img.key !== key)));
   }
   function setPrimary(key: string) {
     setImages(prev => prev.map(img => ({ ...img, isPrimary: img.key === key })));
@@ -299,7 +300,7 @@ export default function NewProductPage() {
       return null;
     }
     if (s === 3) {
-      if (images.length === 0)            return "Add at least one product image.";
+      if (!images.some(i => !i.video))    return "Add at least one photo — the main image can't be a video.";
       if (images.some(i => i.uploading))  return "Wait for uploads to finish.";
       return null;
     }
@@ -658,9 +659,9 @@ export default function NewProductPage() {
         {step === 3 && (
           <div className="space-y-5">
             <div>
-              <h2 className="text-lg font-bold text-slate-900">Product images</h2>
+              <h2 className="text-lg font-bold text-slate-900">Photos &amp; videos</h2>
               <p className="text-sm text-slate-500 mt-0.5">
-                Drop files below or paste URLs. Star one image as the primary.
+                Drop files below or paste URLs. Star the main photo — it&apos;s the shop thumbnail, so it must be a photo.
               </p>
             </div>
 
@@ -682,11 +683,13 @@ export default function NewProductPage() {
                 <UploadCloud className="w-5 h-5 text-blue-600" />
               </div>
               <p className="text-sm font-semibold text-slate-700">
-                Drop images here or <span className="text-blue-600">browse</span>
+                Drop photos or videos here or <span className="text-blue-600">browse</span>
               </p>
-              <p className="text-xs text-slate-400">PNG, JPG, WEBP — multiple files welcome</p>
-              <input type="file" accept="image/*" multiple className="hidden"
-                onChange={e => e.target.files?.length && uploadFiles(e.target.files)} />
+              <p className="text-xs text-slate-400">
+                Photos: PNG, JPG, WEBP under 5MB · Videos: MP4, MOV, WEBM under {MAX_VIDEO_MB}MB
+              </p>
+              <input type="file" accept={MEDIA_ACCEPT} multiple className="hidden"
+                onChange={e => { if (e.target.files?.length) uploadFiles(e.target.files); e.target.value = ""; }} />
             </label>
 
             {/* URL input */}
@@ -714,18 +717,31 @@ export default function NewProductPage() {
                       </div>
                     ) : (
                       <>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={img.url} alt="" className="w-full h-full object-cover object-top" />
-                        {/* Primary badge / set-primary */}
-                        <button type="button" onClick={() => setPrimary(img.key)}
-                          className={`absolute top-1.5 left-1.5 p-1 rounded-lg transition-all ${
-                            img.isPrimary
-                              ? "bg-amber-400 text-white"
-                              : "bg-black/40 text-white opacity-0 group-hover:opacity-100 hover:bg-amber-400"
-                          }`}
-                          title={img.isPrimary ? "Primary image" : "Set as primary"}>
-                          <Star className="w-3 h-3" fill={img.isPrimary ? "currentColor" : "none"} />
-                        </button>
+                        {img.video ? (
+                          <>
+                            <video src={img.url} muted loop playsInline autoPlay
+                              className="w-full h-full object-cover object-top" />
+                            <span className="absolute top-1.5 left-1.5 flex items-center gap-1 px-1.5 py-1 rounded-lg
+                              bg-black/60 text-white text-[10.5px] font-semibold">
+                              <Film className="w-3 h-3" /> Video
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={img.url} alt="" className="w-full h-full object-cover object-top" />
+                            {/* Primary badge / set-primary */}
+                            <button type="button" onClick={() => setPrimary(img.key)}
+                              className={`absolute top-1.5 left-1.5 p-1 rounded-lg transition-all ${
+                                img.isPrimary
+                                  ? "bg-amber-400 text-white"
+                                  : "bg-black/40 text-white opacity-0 group-hover:opacity-100 hover:bg-amber-400"
+                              }`}
+                              title={img.isPrimary ? "Main photo" : "Set as main photo"}>
+                              <Star className="w-3 h-3" fill={img.isPrimary ? "currentColor" : "none"} />
+                            </button>
+                          </>
+                        )}
                         {/* Remove */}
                         <button type="button" onClick={() => removeImage(img.key)}
                           className="absolute top-1.5 right-1.5 p-1 rounded-lg bg-black/40 text-white

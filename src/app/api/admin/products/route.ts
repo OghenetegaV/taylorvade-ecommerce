@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin";
+import { pickPrimaryIndex } from "@/lib/media";
 
 export async function GET(req: NextRequest) {
   const guard = await requireAdmin();
@@ -63,6 +64,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // The primary item is the thumbnail everywhere, so it must be a photo.
+    const primaryIdx = images?.length ? pickPrimaryIndex(images) : 0;
+    if (primaryIdx < 0) {
+      return NextResponse.json(
+        { success: false, error: "Add at least one photo — the main image can't be a video." },
+        { status: 400 }
+      );
+    }
+
     // Check slug unique
     const exists = await prisma.product.findUnique({ where: { slug } });
     if (exists) {
@@ -108,7 +118,7 @@ export async function POST(req: NextRequest) {
             url:       img.url,
             altText:   img.altText   || name,
             position:  img.position  ?? i,
-            isPrimary: img.isPrimary ?? i === 0,
+            isPrimary: i === primaryIdx,
             variantId: img.variantId || null,
           })),
         } : undefined,

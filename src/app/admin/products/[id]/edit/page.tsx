@@ -5,10 +5,13 @@ import { useState, useEffect, use } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft, ArrowRight, Save, Loader2, AlertCircle, CheckCircle2,
-  Plus, Trash2, UploadCloud, Star,
+  Plus, Trash2, UploadCloud, Star, Film,
 } from "lucide-react";
 import Link from "next/link";
-import { SIZES, uid, makeSku, uploadProductImage } from "../../productForm";
+import {
+  SIZES, MEDIA_ACCEPT, uid, makeSku, uploadProductMedia, withPhotoPrimary,
+} from "../../productForm";
+import { isVideoUrl, MAX_VIDEO_MB } from "@/lib/media";
 
 interface Props { params: Promise<{ id: string }> }
 
@@ -16,7 +19,7 @@ interface Props { params: Promise<{ id: string }> }
 // has been bought, so it can't be removed (only set to 0 stock).
 type SizeRow    = { id?: string; enabled: boolean; stock: string; sku: string; orders: number };
 type ColorGroup = { key: string; label: string; hex: string; sizes: Record<string, SizeRow> };
-type ImgEntry   = { key: string; id?: string; url: string; uploading: boolean; isPrimary: boolean };
+type ImgEntry   = { key: string; id?: string; url: string; uploading: boolean; isPrimary: boolean; video: boolean };
 
 type LoadedVariant = {
   id: string; colorLabel: string; colorHex: string | null; size: string;
@@ -145,29 +148,28 @@ export default function EditProductPage({ params }: Props) {
 
   // ── Image helpers ──────────────────────────────────────────────────
   async function uploadFiles(files: FileList | File[]) {
-    for (const file of Array.from(files).filter(f => f.type.startsWith("image/"))) {
+    const media = Array.from(files).filter(f => f.type.startsWith("image/") || f.type.startsWith("video/"));
+    for (const file of media) {
       const key = uid();
-      setImages(prev => [...prev, { key, url: "", uploading: true, isPrimary: prev.length === 0 }]);
+      const video = file.type.startsWith("video/");
+      setImages(prev => withPhotoPrimary([...prev, { key, url: "", uploading: true, isPrimary: false, video }]));
       try {
-        const url = await uploadProductImage(file);
+        const url = await uploadProductMedia(file);
         setImages(prev => prev.map(img => img.key === key ? { ...img, url, uploading: false } : img));
       } catch (e) {
-        setImages(prev => prev.filter(img => img.key !== key));
+        setImages(prev => withPhotoPrimary(prev.filter(img => img.key !== key)));
         alert(e instanceof Error && e.message !== "Failed to fetch" ? e.message : "Upload failed — check your connection");
       }
     }
   }
   function addUrlImage() {
-    if (!urlInput.trim()) return;
-    setImages(prev => [...prev, { key: uid(), url: urlInput.trim(), uploading: false, isPrimary: prev.length === 0 }]);
+    const url = urlInput.trim();
+    if (!url) return;
+    setImages(prev => withPhotoPrimary([...prev, { key: uid(), url, uploading: false, isPrimary: false, video: isVideoUrl(url) }]));
     setUrlInput("");
   }
   function removeImage(key: string) {
-    setImages(prev => {
-      const next = prev.filter(img => img.key !== key);
-      if (next.length && !next.some(i => i.isPrimary)) next[0] = { ...next[0], isPrimary: true };
-      return next;
-    });
+    setImages(prev => withPhotoPrimary(prev.filter(img => img.key !== key)));
   }
   function setPrimary(key: string) {
     setImages(prev => prev.map(img => ({ ...img, isPrimary: img.key === key })));
@@ -208,9 +210,9 @@ export default function EditProductPage({ params }: Props) {
         const sizes = [...SIZES, ...new Set(variants.map(v => v.size).filter(s => !SIZES.includes(s)))];
         setSizeOptions(sizes);
         setColors(variants.length ? groupVariants(variants, sizes) : [emptyColor(sizes)]);
-        setImages((p.images ?? []).map((img: { id: string; url: string; isPrimary: boolean }) => ({
-          key: img.id, id: img.id, url: img.url, uploading: false, isPrimary: img.isPrimary,
-        })));
+        setImages(withPhotoPrimary((p.images ?? []).map((img: { id: string; url: string; isPrimary: boolean }) => ({
+          key: img.id, id: img.id, url: img.url, uploading: false, isPrimary: img.isPrimary, video: isVideoUrl(img.url),
+        }))));
       })
       .catch(() => setErrMsg("Failed to load product"))
       .finally(() => setLoading(false));
@@ -240,8 +242,8 @@ export default function EditProductPage({ params }: Props) {
     }
     const labels = colors.map(c => c.label.trim().toLowerCase());
     if (new Set(labels).size !== labels.length) { setErrMsg("Two colours have the same name — merge them or rename one."); return; }
-    if (images.length === 0)           { setErrMsg("Add at least one product image."); return; }
-    if (images.some(i => i.uploading)) { setErrMsg("Wait for image uploads to finish."); return; }
+    if (!images.some(i => !i.video))   { setErrMsg("Add at least one photo — the main image can't be a video."); return; }
+    if (images.some(i => i.uploading)) { setErrMsg("Wait for uploads to finish."); return; }
 
     const variants = colors.flatMap(c =>
       sizeOptions.filter(sz => c.sizes[sz]?.enabled).map(sz => ({
@@ -524,9 +526,10 @@ export default function EditProductPage({ params }: Props) {
         </Section>
 
         {/* Images */}
-        <Section title="Images">
+        <Section title="Photos & Videos">
           <p className="text-xs text-slate-500 -mt-1 mb-4">
-            Star the main image. Use the arrows to change the order shown on the product page.
+            Star the main photo — it&apos;s the thumbnail shown in the shop, so it must be a photo.
+            Use the arrows to change the order on the product page.
           </p>
           <div className="space-y-4">
             {images.length > 0 && (
@@ -540,15 +543,28 @@ export default function EditProductPage({ params }: Props) {
                       </div>
                     ) : (
                       <>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={img.url} alt="" className="w-full h-full object-cover object-top" />
-                        <button type="button" onClick={() => setPrimary(img.key)}
-                          className={`absolute top-1.5 left-1.5 p-1.5 rounded-lg transition-all ${
-                            img.isPrimary ? "bg-amber-400 text-white" : "bg-black/50 text-white hover:bg-amber-400"
-                          }`}
-                          title={img.isPrimary ? "Main image" : "Set as main image"}>
-                          <Star className="w-3.5 h-3.5" fill={img.isPrimary ? "currentColor" : "none"} />
-                        </button>
+                        {img.video ? (
+                          <>
+                            <video src={img.url} muted loop playsInline autoPlay
+                              className="w-full h-full object-cover object-top" />
+                            <span className="absolute top-1.5 left-1.5 flex items-center gap-1 px-1.5 py-1 rounded-lg
+                              bg-black/60 text-white text-[10.5px] font-semibold">
+                              <Film className="w-3 h-3" /> Video
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={img.url} alt="" className="w-full h-full object-cover object-top" />
+                            <button type="button" onClick={() => setPrimary(img.key)}
+                              className={`absolute top-1.5 left-1.5 p-1.5 rounded-lg transition-all ${
+                                img.isPrimary ? "bg-amber-400 text-white" : "bg-black/50 text-white hover:bg-amber-400"
+                              }`}
+                              title={img.isPrimary ? "Main photo" : "Set as main photo"}>
+                              <Star className="w-3.5 h-3.5" fill={img.isPrimary ? "currentColor" : "none"} />
+                            </button>
+                          </>
+                        )}
                         <button type="button" onClick={() => removeImage(img.key)} title="Remove image"
                           className="absolute top-1.5 right-1.5 p-1.5 rounded-lg bg-black/50 text-white
                             hover:bg-red-500 transition-all">
@@ -588,10 +604,12 @@ export default function EditProductPage({ params }: Props) {
                 <UploadCloud className="w-5 h-5 text-blue-600" />
               </div>
               <p className="text-sm font-semibold text-slate-700">
-                Add images — drop here or <span className="text-blue-600">browse</span>
+                Add photos or videos — drop here or <span className="text-blue-600">browse</span>
               </p>
-              <p className="text-xs text-slate-400">PNG, JPG, WEBP — multiple files welcome</p>
-              <input type="file" accept="image/*" multiple className="hidden"
+              <p className="text-xs text-slate-400">
+                Photos: PNG, JPG, WEBP under 5MB · Videos: MP4, MOV, WEBM under {MAX_VIDEO_MB}MB
+              </p>
+              <input type="file" accept={MEDIA_ACCEPT} multiple className="hidden"
                 onChange={e => { if (e.target.files?.length) uploadFiles(e.target.files); e.target.value = ""; }} />
             </label>
 
