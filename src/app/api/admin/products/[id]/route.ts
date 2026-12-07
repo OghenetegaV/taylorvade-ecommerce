@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin";
+import type { Prisma } from "@/generated/prisma/client";
 
 const TRANSITIONS: Record<string, string[]> = {
   PENDING:    ["PAID","CANCELLED"], PAID: ["PROCESSING","CANCELLED"],
@@ -16,7 +17,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     where: { id },
     include: {
       categories: true,
-      variants:   { orderBy: [{ colorLabel: "asc" }, { size: "asc" }] },
+      variants:   {
+        orderBy: [{ colorLabel: "asc" }, { size: "asc" }],
+        include: { _count: { select: { orderItems: true } } },
+      },
       images:     { orderBy: { position: "asc" } },
     },
   });
@@ -53,10 +57,123 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     if (body.isFeatured      !== undefined) updateData.isFeatured      = body.isFeatured;
     if (body.isPublished     !== undefined) updateData.isPublished     = body.isPublished;
 
-    const updated = await prisma.product.update({ where: { id }, data: updateData });
+    const variants: VariantInput[] | undefined = Array.isArray(body.variants) ? body.variants : undefined;
+    const images:   ImageInput[]   | undefined = Array.isArray(body.images)   ? body.images   : undefined;
+    if (variants && variants.length === 0) {
+      return NextResponse.json({ success: false, error: "A product needs at least one variant." }, { status: 400 });
+    }
+    if (images && images.length === 0) {
+      return NextResponse.json({ success: false, error: "A product needs at least one image." }, { status: 400 });
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const product = await tx.product.update({ where: { id }, data: updateData });
+      if (variants) await syncVariants(tx, id, variants);
+      if (images)   await syncImages(tx, id, images, product.name);
+      return product;
+    });
     return NextResponse.json({ success: true, data: updated });
   } catch (e: any) {
+    if (e instanceof UserError) {
+      return NextResponse.json({ success: false, error: e.message }, { status: 400 });
+    }
+    if (e?.code === "P2002") {
+      return NextResponse.json(
+        { success: false, error: "One of the SKUs is already used by another variant. Make each SKU unique." },
+        { status: 409 },
+      );
+    }
     return NextResponse.json({ success: false, error: e.message ?? "Update failed" }, { status: 500 });
+  }
+}
+
+// ── Variant / image sync ─────────────────────────────────────────────────────
+// The edit page sends the full list it wants to end up with. Rows with an id
+// are updated, rows without one are created, and existing rows missing from
+// the list are removed. A variant that has been ordered can't be removed (order
+// history points at it); the edit page blocks that and so does this.
+
+type Tx = Prisma.TransactionClient;
+
+interface VariantInput {
+  id?: string;
+  colorLabel: string;
+  colorHex?: string | null;
+  size: string;
+  sku: string;
+  stockQuantity: number | string;
+}
+interface ImageInput {
+  id?: string;
+  url: string;
+  isPrimary?: boolean;
+}
+
+class UserError extends Error {}
+
+async function syncVariants(tx: Tx, productId: string, input: VariantInput[]) {
+  const existing = await tx.productVariant.findMany({
+    where:  { productId },
+    select: { id: true, colorLabel: true, size: true, _count: { select: { orderItems: true } } },
+  });
+  const existingIds = new Set(existing.map(v => v.id));
+  const keepIds     = new Set(input.filter(v => v.id).map(v => v.id!));
+
+  for (const v of input) {
+    if (v.id && !existingIds.has(v.id)) throw new UserError("A variant no longer exists. Reload the page and try again.");
+    if (!v.colorLabel?.trim() || !v.size?.trim() || !v.sku?.trim()) {
+      throw new UserError("Every variant needs a colour, size and SKU.");
+    }
+  }
+
+  const removed = existing.filter(v => !keepIds.has(v.id));
+  const ordered = removed.find(v => v._count.orderItems > 0);
+  if (ordered) {
+    throw new UserError(
+      `${ordered.colorLabel} / ${ordered.size} has been ordered before, so it can't be removed. Set its stock to 0 instead.`,
+    );
+  }
+  if (removed.length) {
+    const ids = removed.map(v => v.id);
+    await tx.cartItem.deleteMany({ where: { variantId: { in: ids } } });
+    await tx.productImage.updateMany({ where: { variantId: { in: ids } }, data: { variantId: null } });
+    await tx.productVariant.deleteMany({ where: { id: { in: ids } } });
+  }
+
+  for (const v of input) {
+    const data = {
+      colorLabel:    v.colorLabel.trim(),
+      colorHex:      v.colorHex || null,
+      size:          v.size.trim(),
+      sku:           v.sku.trim(),
+      stockQuantity: Math.max(0, parseInt(String(v.stockQuantity)) || 0),
+    };
+    if (v.id) await tx.productVariant.update({ where: { id: v.id }, data });
+    else      await tx.productVariant.create({ data: { ...data, productId } });
+  }
+}
+
+async function syncImages(tx: Tx, productId: string, input: ImageInput[], productName: string) {
+  const existing    = await tx.productImage.findMany({ where: { productId }, select: { id: true } });
+  const existingIds = new Set(existing.map(i => i.id));
+  const keepIds     = new Set(input.filter(i => i.id).map(i => i.id!));
+
+  for (const img of input) {
+    if (img.id && !existingIds.has(img.id)) throw new UserError("An image no longer exists. Reload the page and try again.");
+    if (!img.url?.trim()) throw new UserError("Every image needs a URL.");
+  }
+
+  const removedIds = existing.filter(i => !keepIds.has(i.id)).map(i => i.id);
+  if (removedIds.length) await tx.productImage.deleteMany({ where: { id: { in: removedIds } } });
+
+  // Exactly one primary image: the one marked, else the first.
+  let primaryIdx = input.findIndex(i => i.isPrimary);
+  if (primaryIdx < 0) primaryIdx = 0;
+
+  for (const [position, img] of input.entries()) {
+    const data = { url: img.url.trim(), position, isPrimary: position === primaryIdx };
+    if (img.id) await tx.productImage.update({ where: { id: img.id }, data });
+    else        await tx.productImage.create({ data: { ...data, productId, altText: productName } });
   }
 }
 

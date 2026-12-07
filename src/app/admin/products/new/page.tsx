@@ -12,9 +12,10 @@ import {
   UploadCloud, Star, AlertCircle, Sparkles, RefreshCw,
 } from "lucide-react";
 
+import { SIZES, uid, makeSku, uploadProductImage } from "../productForm";
+
 // ── Constants ────────────────────────────────────────────────────────────────
 const STEPS = ["Basics", "Content", "Variants", "Images", "Publish"];
-const SIZES   = ["XS", "S", "M", "L", "XL", "XXL"];
 const GENDERS = [
   { value: "WOMEN",  label: "Women"  },
   { value: "MEN",    label: "Men"    },
@@ -31,20 +32,8 @@ type ColorEntry = {
 type ImgEntry = { key: string; url: string; uploading: boolean; isPrimary: boolean };
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-const uid = () => Math.random().toString(36).slice(2, 9);
-
 function slugify(s: string) {
   return s.toLowerCase().trim().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
-}
-
-function makeSku(productName: string, colorLabel: string, size: string) {
-  const p = productName.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "PROD";
-  const c = colorLabel.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3)  || "COL";
-  const sz = String(size).trim().toUpperCase().replace(/[^A-Z0-9]/g, "") || "SZ";
-  // Short unique suffix so two products with the same name/colour/size can never
-  // produce the same SKU (which caused "Unique constraint failed on sku").
-  const suffix = uid().toUpperCase().slice(0, 4);
-  return `TV-${p}-${c}-${sz}-${suffix}`;
 }
 
 function emptyColor(): ColorEntry {
@@ -262,21 +251,12 @@ export default function NewProductPage() {
     for (const file of arr) {
       const key = uid();
       setImages(prev => [...prev, { key, url: "", uploading: true, isPrimary: prev.length === 0 }]);
-      const form = new FormData();
-      form.append("file", file);
-      form.append("folder", "products");
       try {
-        const r = await fetch("/api/upload", { method: "POST", body: form });
-        const d = await r.json();
-        if (d.success) {
-          setImages(prev => prev.map(img => img.key === key ? { ...img, url: d.data.url, uploading: false } : img));
-        } else {
-          setImages(prev => prev.filter(img => img.key !== key));
-          alert(d.error ?? "Upload failed");
-        }
-      } catch {
+        const url = await uploadProductImage(file);
+        setImages(prev => prev.map(img => img.key === key ? { ...img, url, uploading: false } : img));
+      } catch (e) {
         setImages(prev => prev.filter(img => img.key !== key));
-        alert("Upload failed — check your connection");
+        alert(e instanceof Error && e.message !== "Failed to fetch" ? e.message : "Upload failed — check your connection");
       }
     }
   }

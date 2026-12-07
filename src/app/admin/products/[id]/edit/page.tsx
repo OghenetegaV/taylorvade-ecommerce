@@ -3,10 +3,46 @@
 
 import { useState, useEffect, use } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Save, Loader2, AlertCircle, CheckCircle2 } from "lucide-react";
+import {
+  ArrowLeft, ArrowRight, Save, Loader2, AlertCircle, CheckCircle2,
+  Plus, Trash2, UploadCloud, Star,
+} from "lucide-react";
 import Link from "next/link";
+import { SIZES, uid, makeSku, uploadProductImage } from "../../productForm";
 
 interface Props { params: Promise<{ id: string }> }
+
+// A variant row: `id` is set for variants already saved; `orders` > 0 means it
+// has been bought, so it can't be removed (only set to 0 stock).
+type SizeRow    = { id?: string; enabled: boolean; stock: string; sku: string; orders: number };
+type ColorGroup = { key: string; label: string; hex: string; sizes: Record<string, SizeRow> };
+type ImgEntry   = { key: string; id?: string; url: string; uploading: boolean; isPrimary: boolean };
+
+type LoadedVariant = {
+  id: string; colorLabel: string; colorHex: string | null; size: string;
+  sku: string; stockQuantity: number; _count?: { orderItems: number };
+};
+
+const emptyRow = (): SizeRow => ({ enabled: false, stock: "10", sku: "", orders: 0 });
+
+function emptyColor(sizes: string[]): ColorGroup {
+  return { key: uid(), label: "", hex: "#8B7355", sizes: Object.fromEntries(sizes.map(s => [s, emptyRow()])) };
+}
+
+function groupVariants(variants: LoadedVariant[], sizes: string[]): ColorGroup[] {
+  const groups = new Map<string, ColorGroup>();
+  for (const v of variants) {
+    let g = groups.get(v.colorLabel);
+    if (!g) {
+      g = { ...emptyColor(sizes), label: v.colorLabel, hex: v.colorHex || "#8B7355" };
+      groups.set(v.colorLabel, g);
+    }
+    g.sizes[v.size] = {
+      id: v.id, enabled: true, stock: String(v.stockQuantity), sku: v.sku, orders: v._count?.orderItems ?? 0,
+    };
+  }
+  return [...groups.values()];
+}
 
 const inputClass = `w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm
   text-slate-800 placeholder:text-slate-400 outline-none
@@ -64,6 +100,89 @@ export default function EditProductPage({ params }: Props) {
   const [isFeatured,      setIsFeatured]      = useState(false);
   const [isPublished,     setIsPublished]     = useState(false);
 
+  // Variants & images
+  const [sizeOptions, setSizeOptions] = useState<string[]>(SIZES);
+  const [colors,      setColors]      = useState<ColorGroup[]>([]);
+  const [images,      setImages]      = useState<ImgEntry[]>([]);
+  const [dragOver,    setDragOver]    = useState(false);
+  const [urlInput,    setUrlInput]    = useState("");
+
+  // ── Colour / size helpers ──────────────────────────────────────────
+  function updateColor(key: string, patch: Partial<Pick<ColorGroup, "label" | "hex">>) {
+    setColors(prev => prev.map(c => c.key === key ? { ...c, ...patch } : c));
+  }
+  function toggleSize(key: string, size: string) {
+    const row = colors.find(c => c.key === key)?.sizes[size];
+    if (row?.enabled && row.orders > 0) {
+      alert(`This size has been ordered before, so it can't be removed. Set its stock to 0 to stop selling it.`);
+      return;
+    }
+    setColors(prev => prev.map(c => {
+      if (c.key !== key) return c;
+      const cur = c.sizes[size] ?? emptyRow();
+      const enabled = !cur.enabled;
+      return { ...c, sizes: { ...c.sizes, [size]: {
+        ...cur, enabled, sku: enabled && !cur.sku ? makeSku(name, c.label, size) : cur.sku,
+      } } };
+    }));
+  }
+  function setSizeField(key: string, size: string, field: "stock" | "sku", value: string) {
+    setColors(prev => prev.map(c =>
+      c.key === key ? { ...c, sizes: { ...c.sizes, [size]: { ...c.sizes[size], [field]: value } } } : c
+    ));
+  }
+  function removeColor(key: string) {
+    const group = colors.find(c => c.key === key);
+    if (!group) return;
+    if (Object.values(group.sizes).some(r => r.enabled && r.orders > 0)) {
+      alert(`"${group.label}" has sizes that have been ordered, so it can't be removed. Set their stock to 0 instead.`);
+      return;
+    }
+    if (Object.values(group.sizes).some(r => r.id) &&
+        !confirm(`Remove the colour "${group.label}" and all its sizes? This happens when you click Save Changes.`)) return;
+    setColors(prev => prev.filter(c => c.key !== key));
+  }
+
+  // ── Image helpers ──────────────────────────────────────────────────
+  async function uploadFiles(files: FileList | File[]) {
+    for (const file of Array.from(files).filter(f => f.type.startsWith("image/"))) {
+      const key = uid();
+      setImages(prev => [...prev, { key, url: "", uploading: true, isPrimary: prev.length === 0 }]);
+      try {
+        const url = await uploadProductImage(file);
+        setImages(prev => prev.map(img => img.key === key ? { ...img, url, uploading: false } : img));
+      } catch (e) {
+        setImages(prev => prev.filter(img => img.key !== key));
+        alert(e instanceof Error && e.message !== "Failed to fetch" ? e.message : "Upload failed — check your connection");
+      }
+    }
+  }
+  function addUrlImage() {
+    if (!urlInput.trim()) return;
+    setImages(prev => [...prev, { key: uid(), url: urlInput.trim(), uploading: false, isPrimary: prev.length === 0 }]);
+    setUrlInput("");
+  }
+  function removeImage(key: string) {
+    setImages(prev => {
+      const next = prev.filter(img => img.key !== key);
+      if (next.length && !next.some(i => i.isPrimary)) next[0] = { ...next[0], isPrimary: true };
+      return next;
+    });
+  }
+  function setPrimary(key: string) {
+    setImages(prev => prev.map(img => ({ ...img, isPrimary: img.key === key })));
+  }
+  function moveImage(key: string, dir: -1 | 1) {
+    setImages(prev => {
+      const i = prev.findIndex(img => img.key === key);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= prev.length) return prev;
+      const next = [...prev];
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+  }
+
   // Load product
   useEffect(() => {
     fetch(`/api/admin/products/${id}`)
@@ -83,6 +202,15 @@ export default function EditProductPage({ params }: Props) {
         setIsNew(p.isNew ?? false);
         setIsFeatured(p.isFeatured ?? false);
         setIsPublished(p.isPublished ?? false);
+
+        const variants: LoadedVariant[] = p.variants ?? [];
+        // Keep any non-standard sizes (e.g. "One Size") the product already uses.
+        const sizes = [...SIZES, ...new Set(variants.map(v => v.size).filter(s => !SIZES.includes(s)))];
+        setSizeOptions(sizes);
+        setColors(variants.length ? groupVariants(variants, sizes) : [emptyColor(sizes)]);
+        setImages((p.images ?? []).map((img: { id: string; url: string; isPrimary: boolean }) => ({
+          key: img.id, id: img.id, url: img.url, uploading: false, isPrimary: img.isPrimary,
+        })));
       })
       .catch(() => setErrMsg("Failed to load product"))
       .finally(() => setLoading(false));
@@ -99,6 +227,34 @@ export default function EditProductPage({ params }: Props) {
     if (!name.trim() || !type.trim() || !basePrice) {
       setErrMsg("Name, type and price are required."); return;
     }
+
+    // Variants: every colour needs a name and at least one size with a SKU.
+    if (colors.length === 0) { setErrMsg("Add at least one colour."); return; }
+    for (const c of colors) {
+      if (!c.label.trim()) { setErrMsg("Every colour needs a name."); return; }
+      const on = sizeOptions.filter(sz => c.sizes[sz]?.enabled);
+      if (on.length === 0) { setErrMsg(`Select at least one size for "${c.label}".`); return; }
+      for (const sz of on) {
+        if (!c.sizes[sz].sku.trim()) { setErrMsg(`SKU missing for ${c.label} / ${sz}.`); return; }
+      }
+    }
+    const labels = colors.map(c => c.label.trim().toLowerCase());
+    if (new Set(labels).size !== labels.length) { setErrMsg("Two colours have the same name — merge them or rename one."); return; }
+    if (images.length === 0)           { setErrMsg("Add at least one product image."); return; }
+    if (images.some(i => i.uploading)) { setErrMsg("Wait for image uploads to finish."); return; }
+
+    const variants = colors.flatMap(c =>
+      sizeOptions.filter(sz => c.sizes[sz]?.enabled).map(sz => ({
+        id:            c.sizes[sz].id,
+        colorLabel:    c.label.trim(),
+        colorHex:      c.hex,
+        size:          sz,
+        sku:           c.sizes[sz].sku.trim(),
+        stockQuantity: c.sizes[sz].stock || "0",
+      }))
+    );
+    const imagePayload = images.map(img => ({ id: img.id, url: img.url, isPrimary: img.isPrimary }));
+
     setSaving(true);
     setErrMsg("");
     setStatus("idle");
@@ -110,6 +266,7 @@ export default function EditProductPage({ params }: Props) {
         name, type, description, editorNotes, sizeFit, deliveryReturns,
         basePrice: parseFloat(basePrice),
         genders, categoryIds, isNew, isFeatured, isPublished,
+        variants, images: imagePayload,
       }),
     });
     const data = await res.json();
@@ -283,18 +440,174 @@ export default function EditProductPage({ params }: Props) {
           </div>
         </Section>
 
-        {/* Notice about variants */}
-        <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 flex items-start gap-3">
-          <AlertCircle className="w-4 h-4 text-blue-500 flex-shrink-0 mt-0.5" />
-          <div>
-            <p className="text-sm font-semibold text-blue-800">Variants &amp; Images</p>
-            <p className="text-xs text-blue-600 mt-0.5">
-              Variant stock levels can be updated in the{" "}
-              <Link href="/admin/inventory" className="underline font-medium">Inventory</Link> section.
-              To add or remove variants and images, delete this product and create a new one.
-            </p>
+        {/* Colours & sizes */}
+        <Section title="Colours & Sizes">
+          <p className="text-xs text-slate-500 -mt-1 mb-4">
+            Tick a size to add it, untick to remove it. Sizes that have been ordered before can&apos;t be
+            removed — set their stock to 0 instead. Changes apply when you click Save Changes.
+          </p>
+          <div className="space-y-4">
+            {colors.map(color => {
+              const enabledSizes = sizeOptions.filter(sz => color.sizes[sz]?.enabled);
+              return (
+                <div key={color.key} className="border border-slate-200 rounded-2xl p-4 space-y-4">
+                  <div className="flex items-center gap-3">
+                    <label className="relative cursor-pointer flex-shrink-0" title="Pick colour">
+                      <input type="color" value={color.hex}
+                        onChange={e => updateColor(color.key, { hex: e.target.value })}
+                        className="absolute inset-0 opacity-0 cursor-pointer" />
+                      <span className="block w-10 h-10 rounded-xl border-2 border-white shadow-md"
+                        style={{ backgroundColor: color.hex }} />
+                    </label>
+                    <input type="text" value={color.label}
+                      onChange={e => updateColor(color.key, { label: e.target.value })}
+                      placeholder="Colour name, e.g. Brown/Cream"
+                      className={`${inputClass} flex-1`} />
+                    <button type="button" onClick={() => removeColor(color.key)} title="Remove colour"
+                      className="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-all">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-6 gap-2">
+                    {sizeOptions.map(sz => {
+                      const on = !!color.sizes[sz]?.enabled;
+                      return (
+                        <button key={sz} type="button" onClick={() => toggleSize(color.key, sz)}
+                          className={`py-2 rounded-xl text-xs font-bold border transition-all ${
+                            on
+                              ? "bg-blue-600 text-white border-blue-600"
+                              : "bg-white text-slate-500 border-slate-200 hover:border-blue-300"
+                          }`}>
+                          {sz}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {enabledSizes.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="hidden sm:grid grid-cols-[44px_1fr_90px] gap-2 px-1">
+                        <p className="text-[11.5px] font-semibold text-slate-400 uppercase">Size</p>
+                        <p className="text-[11.5px] font-semibold text-slate-400 uppercase">SKU</p>
+                        <p className="text-[11.5px] font-semibold text-slate-400 uppercase">Stock</p>
+                      </div>
+                      {enabledSizes.map(sz => {
+                        const row = color.sizes[sz];
+                        return (
+                          <div key={sz} className="grid grid-cols-[44px_1fr_90px] gap-2 items-center">
+                            <span className="text-xs font-bold text-slate-700 text-center bg-slate-100 rounded-lg py-2">
+                              {sz}
+                            </span>
+                            <input type="text" value={row.sku}
+                              onChange={e => setSizeField(color.key, sz, "sku", e.target.value)}
+                              className={`${inputClass} !py-2 !text-xs font-mono`} />
+                            <input type="number" min="0" value={row.stock}
+                              onChange={e => setSizeField(color.key, sz, "stock", e.target.value)}
+                              className={`${inputClass} !py-2 !text-xs text-center`} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            <button type="button" onClick={() => setColors(prev => [...prev, emptyColor(sizeOptions)])}
+              className="w-full flex items-center justify-center gap-2 border-2 border-dashed
+                border-slate-200 rounded-2xl py-3.5 text-sm font-semibold text-slate-500
+                hover:border-blue-300 hover:text-blue-600 transition-all">
+              <Plus className="w-4 h-4" /> Add Another Colour
+            </button>
           </div>
-        </div>
+        </Section>
+
+        {/* Images */}
+        <Section title="Images">
+          <p className="text-xs text-slate-500 -mt-1 mb-4">
+            Star the main image. Use the arrows to change the order shown on the product page.
+          </p>
+          <div className="space-y-4">
+            {images.length > 0 && (
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
+                {images.map((img, i) => (
+                  <div key={img.key} className="relative group rounded-xl overflow-hidden
+                    border border-slate-200 bg-slate-50" style={{ aspectRatio: "2/3" }}>
+                    {img.uploading ? (
+                      <div className="absolute inset-0 flex items-center justify-center">
+                        <Loader2 className="w-5 h-5 text-blue-500 animate-spin" />
+                      </div>
+                    ) : (
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={img.url} alt="" className="w-full h-full object-cover object-top" />
+                        <button type="button" onClick={() => setPrimary(img.key)}
+                          className={`absolute top-1.5 left-1.5 p-1.5 rounded-lg transition-all ${
+                            img.isPrimary ? "bg-amber-400 text-white" : "bg-black/50 text-white hover:bg-amber-400"
+                          }`}
+                          title={img.isPrimary ? "Main image" : "Set as main image"}>
+                          <Star className="w-3.5 h-3.5" fill={img.isPrimary ? "currentColor" : "none"} />
+                        </button>
+                        <button type="button" onClick={() => removeImage(img.key)} title="Remove image"
+                          className="absolute top-1.5 right-1.5 p-1.5 rounded-lg bg-black/50 text-white
+                            hover:bg-red-500 transition-all">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                        <div className="absolute bottom-1.5 inset-x-1.5 flex justify-between">
+                          <button type="button" onClick={() => moveImage(img.key, -1)} disabled={i === 0}
+                            title="Move earlier"
+                            className="p-1.5 rounded-lg bg-black/50 text-white hover:bg-black/70 disabled:opacity-0 transition-all">
+                            <ArrowLeft className="w-3.5 h-3.5" />
+                          </button>
+                          <button type="button" onClick={() => moveImage(img.key, 1)} disabled={i === images.length - 1}
+                            title="Move later"
+                            className="p-1.5 rounded-lg bg-black/50 text-white hover:bg-black/70 disabled:opacity-0 transition-all">
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <label
+              onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={e => {
+                e.preventDefault(); setDragOver(false);
+                if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files);
+              }}
+              className={`flex flex-col items-center justify-center gap-2 border-2 border-dashed
+                rounded-2xl py-8 cursor-pointer transition-all ${
+                dragOver ? "border-blue-400 bg-blue-50" : "border-slate-200 hover:border-blue-300 hover:bg-slate-50"
+              }`}>
+              <div className="w-11 h-11 rounded-2xl bg-blue-100 flex items-center justify-center">
+                <UploadCloud className="w-5 h-5 text-blue-600" />
+              </div>
+              <p className="text-sm font-semibold text-slate-700">
+                Add images — drop here or <span className="text-blue-600">browse</span>
+              </p>
+              <p className="text-xs text-slate-400">PNG, JPG, WEBP — multiple files welcome</p>
+              <input type="file" accept="image/*" multiple className="hidden"
+                onChange={e => { if (e.target.files?.length) uploadFiles(e.target.files); e.target.value = ""; }} />
+            </label>
+
+            <div className="flex gap-2">
+              <input type="text" value={urlInput} onChange={e => setUrlInput(e.target.value)}
+                onKeyDown={e => e.key === "Enter" && (e.preventDefault(), addUrlImage())}
+                placeholder="…or paste an image URL"
+                className={`${inputClass} flex-1`} />
+              <button type="button" onClick={addUrlImage} disabled={!urlInput.trim()}
+                className="px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold
+                  hover:bg-slate-700 transition-colors disabled:opacity-40">
+                Add
+              </button>
+            </div>
+          </div>
+        </Section>
 
         {/* Submit */}
         <div className="flex items-center gap-3 pb-8">
