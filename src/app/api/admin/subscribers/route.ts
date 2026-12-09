@@ -28,9 +28,17 @@ export async function GET() {
       })
     : [];
   const used = new Set(redeemed.map(r => r.discountCode));
+  const optedOut = new Set(
+    (await prisma.emailLog.findMany({ where: { kind: "unsubscribe" }, select: { key: true } }).catch(() => []))
+      .map(r => r.key),
+  );
 
   return NextResponse.json({
     success: true,
-    data: subscribers.map(s => ({ ...s, couponUsed: !!s.couponCode && used.has(s.couponCode) })),
+    data: subscribers.map(s => ({
+      ...s,
+      couponUsed: !!s.couponCode && used.has(s.couponCode),
+      unsubscribed: optedOut.has(s.email),
+    })),
   });
 }

@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import crypto from "crypto";
 import prisma from "@/lib/prisma";
-import { sendOrderConfirmationEmail, sendOrderNotificationEmail } from "@/lib/email";
+import { sendOrderConfirmationEmail, sendOrderNotificationEmail, notifyLowStock } from "@/lib/email";
 
 const PAYSTACK_SECRET = process.env.PAYSTACK_SECRET_KEY!;
 
@@ -125,6 +125,9 @@ export async function POST(request: NextRequest) {
             ),
             sendOrderNotificationEmail(order.id).catch((e) =>
               console.error("[Email] Failed to send order notification:", e)
+            ),
+            notifyLowStock(order.items.map((i) => i.variantId)).catch((e) =>
+              console.error("[Email] Failed to send low-stock alert:", e)
             ),
           ]);
         });

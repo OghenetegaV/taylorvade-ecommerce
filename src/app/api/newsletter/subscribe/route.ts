@@ -11,7 +11,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import prisma from "@/lib/prisma";
 import { issueSubscriberCoupon, SUBSCRIBER_DISCOUNT_PERCENT } from "@/lib/subscriberCoupon";
-import { sendSubscriberCouponEmail } from "@/lib/email";
+import { sendSubscriberCouponEmail, notifyNewSubscriber } from "@/lib/email";
 
 const SOURCES = new Set(["website", "checkout", "launch-popup"]);
 
@@ -77,6 +77,14 @@ export async function POST(req: NextRequest) {
           .catch((e) => console.error("[Newsletter] coupon email failed:", e))
       );
     }
+    if (!existing) {
+      after(() =>
+        notifyNewSubscriber(cleanEmail, cleanSrc, early)
+          .catch((e) => console.error("[Newsletter] store alert failed:", e))
+      );
+    }
+    // Signing up again is a clear opt-in: lift any earlier unsubscribe.
+    await prisma.emailLog.deleteMany({ where: { kind: "unsubscribe", key: cleanEmail } }).catch(() => {});
 
     return NextResponse.json({ success: true, message: "You're on the list." });
   } catch (e) {

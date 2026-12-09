@@ -7,7 +7,10 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import prisma from "@/lib/prisma";
 import { getServerUser } from "@/lib/supabase/server";
-import { sendOrderConfirmationEmail, sendOrderNotificationEmail } from "@/lib/email";
+import {
+  sendOrderConfirmationEmail, sendOrderNotificationEmail, notifyLowStock, notifyPaymentFailed,
+} from "@/lib/email";
+import { claim, money } from "@/lib/emails/core";
 
 export async function GET(req: NextRequest) {
   try {
@@ -54,6 +57,14 @@ export async function GET(req: NextRequest) {
         where: { id: order.id },
         data: { paymentStatus: "FAILED" },
       });
+      const reason = paid
+        ? `Paystack received ${money(amountKobo / 100)} but the order total is ${money(Number(order.totalAmount))}`
+        : `Paystack reported the payment as "${data.data.status}"`;
+      after(async () => {
+        if (await claim("payment-failed", order.id)) {
+          await notifyPaymentFailed(order.id, reason).catch(e => console.error("[Email] payment-failed alert:", e));
+        }
+      });
       return NextResponse.json({
         success: false,
         error: paid ? "Payment amount mismatch" : "Payment was not successful",
@@ -88,6 +99,7 @@ export async function GET(req: NextRequest) {
         await Promise.allSettled([
           sendOrderConfirmationEmail(order.id).catch((e) => console.error("[Email] confirmation failed:", e)),
           sendOrderNotificationEmail(order.id).catch((e) => console.error("[Email] notification failed:", e)),
+          notifyLowStock(order.items.map(i => i.variantId)).catch((e) => console.error("[Email] low-stock alert failed:", e)),
         ]);
       });
     }

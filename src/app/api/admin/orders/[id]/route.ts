@@ -1,7 +1,8 @@
 // src/app/api/admin/orders/[id]/route.ts
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin";
+import { sendOrderStatusEmail, notifyOrderStatus } from "@/lib/email";
 
 const TRANSITIONS: Record<string, string[]> = {
   PENDING:    ["PAID","CANCELLED"],
@@ -50,7 +51,22 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       );
     }
 
-    const updated = await prisma.order.update({ where: { id }, data: { status } });
+    // Conditional on the old status so two admins clicking at once can't both
+    // apply (and email) the same change.
+    const claimed = await prisma.order.updateMany({ where: { id, status: order.status }, data: { status } });
+    if (claimed.count === 0) {
+      return NextResponse.json({ success: false, error: "This order was just updated — refresh and try again." }, { status: 409 });
+    }
+    const updated = await prisma.order.findUnique({ where: { id } });
+
+    // Customer email for shipped / delivered / cancelled, plus a team alert.
+    const by = guard.profile.fullName || guard.profile.email;
+    after(async () => {
+      await Promise.allSettled([
+        sendOrderStatusEmail(id, status).catch(e => console.error("[Order status] customer email failed:", e)),
+        notifyOrderStatus(id, order.status, status, by).catch(e => console.error("[Order status] store alert failed:", e)),
+      ]);
+    });
     return NextResponse.json({ success: true, data: updated });
   } catch (e) {
     return NextResponse.json({ success: false, error: "Update failed" }, { status: 500 });

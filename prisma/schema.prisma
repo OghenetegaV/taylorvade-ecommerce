@@ -136,6 +136,7 @@ model Product {
   cartItems  CartItem[]
   wishlists  Wishlist[]
   reviews    Review[]
+  stockAlerts StockAlert[]
 
   @@map("products")
 }
@@ -154,8 +155,42 @@ model ProductVariant {
   images     ProductImage[]
   orderItems OrderItem[]
   cartItems  CartItem[]
+  stockAlerts StockAlert[]
 
   @@map("product_variants")
+}
+
+// "Notify me when available" requests. variantId null = any size/colour of the
+// product. notifiedAt is set once the back-in-stock email has gone out.
+model StockAlert {
+  id         String    @id @default(cuid())
+  email      String
+  productId  String    @map("product_id")
+  variantId  String?   @map("variant_id")
+  notifiedAt DateTime? @map("notified_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@index([notifiedAt])
+  @@index([email])
+  @@map("stock_alerts")
+}
+
+// One row per automated email (kind + key is unique), so nothing is ever sent
+// twice. Also records unsubscribes (kind "unsubscribe", key = email) and
+// scheduled-job runs (kind "job").
+model EmailLog {
+  id        String   @id @default(cuid())
+  kind      String
+  key       String
+  recipient String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([kind, key])
+  @@index([kind, createdAt])
+  @@map("email_logs")
 }
 
 model ProductImage {

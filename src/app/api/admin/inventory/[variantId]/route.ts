@@ -1,7 +1,8 @@
 // src/app/api/admin/inventory/[variantId]/route.ts
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin";
+import { processStockAlerts } from "@/lib/emails/jobs";
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ variantId: string }> }) {
   const guard = await requireAdmin();
@@ -31,6 +32,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ va
       select: { id: true, sku: true, colorLabel: true, size: true, stockQuantity: true, product: { select: { name: true } } },
     });
 
+    // Restocked → email anyone waiting on "Notify me".
+    if (updated.stockQuantity > 0 && variant.stockQuantity <= 0) {
+      after(() => processStockAlerts().catch(e => console.error("[Inventory] stock alerts failed:", e)));
+    }
     return NextResponse.json({ success: true, data: updated });
   } catch (e) {
     return NextResponse.json({ success: false, error: "Failed to update stock" }, { status: 500 });

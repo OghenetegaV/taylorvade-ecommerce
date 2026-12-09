@@ -1,5 +1,6 @@
 // src/app/api/admin/products/[id]/route.ts
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { processStockAlerts } from "@/lib/emails/jobs";
 import prisma from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin";
 import type { Prisma } from "@/generated/prisma/client";
@@ -73,6 +74,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       if (images)   await syncImages(tx, id, images, product.name);
       return product;
     });
+    // Stock may have come back (or the product was just published) → email
+    // anyone waiting on "Notify me". Cheap no-op when nobody is.
+    after(() => processStockAlerts().catch(e => console.error("[Product update] stock alerts failed:", e)));
     return NextResponse.json({ success: true, data: updated });
   } catch (e: any) {
     if (e instanceof UserError) {

@@ -2,9 +2,10 @@
 // GET  /api/reviews?productId=x&sort=recent|highest|lowest&query=text — list + aggregate
 // POST /api/reviews { productId, rating, title, body, authorName, authorLocation } — submit a review
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import prisma from "@/lib/prisma";
 import { getServerUser } from "@/lib/supabase/server";
+import { notifyNewReview } from "@/lib/email";
 
 export async function GET(req: NextRequest) {
   const productId = req.nextUrl.searchParams.get("productId");
@@ -85,5 +86,6 @@ export async function POST(req: NextRequest) {
     },
   });
 
+  after(() => notifyNewReview(review.id).catch(e => console.error("[Reviews] store alert failed:", e)));
   return NextResponse.json({ success: true, data: review });
 }

@@ -16,6 +16,7 @@ type Subscriber = {
   source: string;
   couponCode: string | null;
   couponUsed: boolean;
+  unsubscribed?: boolean;
   createdAt: string;
 };
 
@@ -35,9 +36,10 @@ function fmtDate(d: string) {
 
 function toCsv(rows: Subscriber[]) {
   const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
-  const head = ["Email", "Early access", "Source", "Coupon code", "Coupon used", "Categories", "SMS opt-in", "Signed up"];
+  const head = ["Email", "Unsubscribed", "Early access", "Source", "Coupon code", "Coupon used", "Categories", "SMS opt-in", "Signed up"];
   const body = rows.map(s => [
     esc(s.email),
+    s.unsubscribed ? "Yes" : "No",
     s.earlyAccess ? "Yes" : "No",
     esc(SOURCE_LABEL[s.source] ?? s.source),
     esc(s.couponCode ?? ""),
@@ -184,6 +186,12 @@ export default function SubscribersPage() {
                   <tr key={s.id} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60">
                     <td className="px-5 py-3 font-medium text-slate-800">
                       <a href={`mailto:${s.email}`} className="hover:text-blue-600">{s.email}</a>
+                      {s.unsubscribed && (
+                        <span className="ml-2 inline-block px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10.5px] font-semibold align-middle"
+                          title="Opted out of marketing emails (order emails still send)">
+                          Unsubscribed
+                        </span>
+                      )}
                     </td>
                     <td className="px-5 py-3">
                       <div className="flex flex-wrap gap-1.5">

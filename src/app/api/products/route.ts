@@ -1,14 +1,17 @@
 // src/app/api/products/route.ts
 // GET /api/products — fetch products with full filtering, sorting, pagination
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import prisma from "@/lib/prisma";
 import type { ApiResponse } from "@/types";
+import { maybeRunEmailJobs } from "@/lib/emails/jobs";
 import type { Prisma } from "@/generated/prisma/client";
 
 const SORTABLE = ["createdAt", "basePrice", "name"];
 
 export async function GET(request: NextRequest) {
+  // Site traffic keeps the scheduled emails moving (at most every 15 min).
+  after(() => maybeRunEmailJobs().catch(e => console.error("[Email jobs]", e)));
   try {
     const { searchParams } = new URL(request.url);
 

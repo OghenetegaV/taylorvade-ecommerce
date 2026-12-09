@@ -2,9 +2,10 @@
 // Handles Supabase OAuth and magic-link redirects
 // Also creates the Profile record in our DB on first sign-in
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import prisma from "@/lib/prisma";
+import { sendAccountWelcomeEmail, notifyNewAccount } from "@/lib/email";
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
@@ -28,6 +29,18 @@ export async function GET(request: NextRequest) {
 
   // Upsert profile — creates on first sign-in, no-op thereafter
   try {
+    const isNew = !(await prisma.profile.findUnique({ where: { id: user.id }, select: { id: true } }));
+    if (isNew && user.email) {
+      const email = user.email;
+      const name  = user.user_metadata?.full_name ?? user.user_metadata?.name ?? null;
+      // Welcome the new customer and tell the team (once per address).
+      after(async () => {
+        await Promise.allSettled([
+          sendAccountWelcomeEmail(email, name).catch(e => console.error("[Auth Callback] welcome email failed:", e)),
+          notifyNewAccount(email, name).catch(e => console.error("[Auth Callback] store alert failed:", e)),
+        ]);
+      });
+    }
     await prisma.profile.upsert({
       where: { id: user.id },
       update: {

@@ -143,6 +143,11 @@ export default function ProductPage({
   const [countdown,    setCountdown]    = useState(orderDeadline ?? null);
   const [imgFade,      setImgFade]      = useState(true);
   const [loaded,       setLoaded]       = useState(false);
+  // "Notify me when available" (sold-out product or sold-out size)
+  const [notifyOpen,   setNotifyOpen]   = useState(false);
+  const [notifyEmail,  setNotifyEmail]  = useState("");
+  const [notifyState,  setNotifyState]  = useState<"idle"|"busy"|"done"|"error">("idle");
+  const [notifyMsg,    setNotifyMsg]    = useState("");
   const touchStartX = useRef<number | null>(null);
 
   // Reviews
@@ -244,8 +249,35 @@ export default function ProductPage({
     );
   };
 
+  /** The variant the shopper is looking at (size + current colour), if any. */
+  function selectedVariant() {
+    if (!selSize || selSize === "__highlight__") return null;
+    const col = swatchImages[swatchIdx]?.colorLabel;
+    return variants.find(v => v.size === selSize && (!col || v.colorLabel === col))
+      ?? variants.find(v => v.size === selSize) ?? null;
+  }
+
+  async function submitNotify(e: React.FormEvent) {
+    e.preventDefault();
+    if (!productId || notifyState === "busy") return;
+    setNotifyState("busy");
+    try {
+      const res = await fetch("/api/stock-alerts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId, variantId: outOfStock ? null : selectedVariant()?.id ?? null, email: notifyEmail }),
+      });
+      const d = await res.json();
+      setNotifyState(d.success ? "done" : "error");
+      setNotifyMsg(d.success ? d.message : d.error ?? "Something went wrong. Please try again.");
+    } catch {
+      setNotifyState("error");
+      setNotifyMsg("Something went wrong. Please try again.");
+    }
+  }
+
   async function handleAddToCart() {
-    if (outOfStock) return;
+    if (outOfStock || sizeSoldOut) { setNotifyOpen(true); setNotifyState("idle"); return; }
     if (!selSize) { setSelSize("__highlight__"); setTimeout(() => setSelSize(null), 800); return; }
     if (!productId) return;
 
@@ -311,8 +343,10 @@ export default function ProductPage({
   }
 
   const outOfStock = variants.length > 0 && variants.every(v => v.stockQuantity <= 0);
+  const sizeSoldOut = !outOfStock && !!selSize && selSize !== "__highlight__" && isSizeUnavailable(selSize);
 
   const ctaLabel = outOfStock ? "Notify Me When Available"
+    : sizeSoldOut ? `Notify Me — ${selSize}`
     : cartMsg === "adding" ? "Adding…"
     : cartMsg === "added" ? "Added to Bag ✓"
     : cartMsg === "error" ? "Please try again"
@@ -413,9 +447,10 @@ export default function ProductPage({
               {(outOfStock || genders.length > 0 || isNew) && (
                 <div className="flex items-center justify-center gap-3 mb-2 pp-anim-1">
                   {outOfStock && (
-                    <span className="italic underline underline-offset-2 tracking-[0.02em] text-[12px] text-[#3a2e22]">
+                    <button type="button" onClick={() => { setNotifyOpen(true); setNotifyState("idle"); }}
+                      className="italic underline underline-offset-2 tracking-[0.02em] text-[12px] text-[#3a2e22]">
                       Notify Me When Available
-                    </span>
+                    </button>
                   )}
                   {genders.length > 0 && (
                     <span className="italic underline underline-offset-2 tracking-[0.02em] text-[12px] text-[#3a2e22]">
@@ -470,10 +505,11 @@ export default function ProductPage({
                       const isSelected  = selSize === size;
                       return (
                         <button key={size}
-                          onClick={() => setSelSize(isSelected ? null : size)}
-                          disabled={unavailable}
+                          onClick={() => { setSelSize(isSelected ? null : size); setNotifyOpen(false); }}
+                          title={unavailable ? "Sold out — tap to be notified" : undefined}
                           className={`text-[13px] tracking-[0.08em] font-serif pb-0.5 transition-all duration-150 border-b ${
-                            unavailable ? "text-[#c8c0b8] line-through border-transparent cursor-not-allowed"
+                            unavailable
+                              ? `line-through ${isSelected ? "text-[#8a7a6a] border-[#8a7a6a]" : "text-[#c8c0b8] border-transparent hover:text-[#8a7a6a]"}`
                             : isSelected ? "text-[#1a1008] border-[#1a1008]"
                             : "text-[#5a4a3a] border-transparent hover:text-[#1a1008] hover:border-[#1a1008]"
                           }`}>
@@ -489,7 +525,7 @@ export default function ProductPage({
             <div className={`flex gap-2 mt-5 pp-anim-4 ${selSize === "__highlight__" ? "size-shake" : ""}`}>
               <button
                 onClick={handleAddToCart}
-                disabled={cartMsg === "adding" || outOfStock}
+                disabled={cartMsg === "adding"}
                 className={`flex-1 py-[13px] text-[12px] tracking-[0.22em] uppercase font-serif transition-all duration-200 ${
                   cartMsg === "added" ? "bg-green-700 text-white" : cartMsg === "error" ? "bg-red-700 text-white" : "bg-[#4B3E3C] text-white hover:bg-[#1a1008]"
                 } disabled:opacity-70`}>
@@ -503,6 +539,34 @@ export default function ProductPage({
                 <StarIcon filled={wished} />
               </button>
             </div>
+
+            {notifyOpen && (outOfStock || sizeSoldOut) && (
+              <div className="mt-3 border border-[#e8e2db] bg-white px-4 py-4 text-center font-serif">
+                {notifyState === "done" ? (
+                  <p className="text-[13.5px] text-[#3a2e22]" role="status">{notifyMsg}</p>
+                ) : (
+                  <form onSubmit={submitNotify}>
+                    <p className="text-[13px] text-[#5a4a3a] mb-3">
+                      {outOfStock
+                        ? "Leave your email and we’ll let you know the moment this is back."
+                        : `Size ${selSize} is sold out. Leave your email and we’ll let you know when it’s back.`}
+                    </p>
+                    <div className="flex gap-2">
+                      <label htmlFor="notify-email" className="sr-only">Email address</label>
+                      <input id="notify-email" type="email" required autoComplete="email" autoFocus
+                        value={notifyEmail} onChange={e => { setNotifyEmail(e.target.value); if (notifyState === "error") setNotifyState("idle"); }}
+                        placeholder="Your email address"
+                        className="flex-1 min-w-0 border border-[#e8e2db] px-3 py-2.5 text-[13.5px] text-[#1a1008] outline-none focus:border-[#1a1008] placeholder:text-[#c8c0b8]" />
+                      <button type="submit" disabled={notifyState === "busy"}
+                        className="px-4 bg-[#4B3E3C] hover:bg-[#1a1008] text-white text-[11px] tracking-[0.2em] uppercase transition-colors disabled:opacity-60">
+                        {notifyState === "busy" ? "…" : "Notify me"}
+                      </button>
+                    </div>
+                    {notifyState === "error" && <p className="mt-2 text-[12.5px] text-red-700" role="alert">{notifyMsg}</p>}
+                  </form>
+                )}
+              </div>
+            )}
 
             <div className="mt-6 pp-anim-4">
               {[
