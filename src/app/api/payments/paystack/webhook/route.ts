@@ -88,20 +88,15 @@ export async function POST(request: NextRequest) {
       }
 
       // ── Atomic update: mark order paid + decrement stock ─────────────
-      await prisma.$transaction(async (tx) => {
-        // Re-check inside the transaction — checkout/verify may have already
-        // settled this order in a race with this webhook delivery.
-        const fresh = await tx.order.findUnique({ where: { id: order.id } });
-        if (fresh?.paymentStatus === "SUCCESS") return;
-
-        // Mark order as paid
-        await tx.order.update({
-          where: { id: order.id },
-          data: {
-            paymentStatus: "SUCCESS",
-            status: "PAID",
-          },
+      // The conditional update is an atomic claim: checkout/verify may race
+      // this delivery (and Paystack retries webhooks), but only one caller can
+      // flip the order to SUCCESS — only that one decrements stock and emails.
+      const settledNow = await prisma.$transaction(async (tx) => {
+        const claim = await tx.order.updateMany({
+          where: { id: order.id, paymentStatus: { not: "SUCCESS" } },
+          data:  { paymentStatus: "SUCCESS", status: "PAID" },
         });
+        if (claim.count === 0) return false;
 
         // Decrement stock for each item
         for (const item of order.items) {
@@ -117,22 +112,24 @@ export async function POST(request: NextRequest) {
         await tx.cartItem.deleteMany({
           where: { profileId: order.profileId },
         });
+        return true;
       });
 
-      // Send confirmation + store notification emails after the response;
-      // after() keeps the function alive until they finish.
-      after(async () => {
-        await Promise.allSettled([
-          sendOrderConfirmationEmail(order.id).catch((e) =>
-            console.error("[Email] Failed to send order confirmation:", e)
-          ),
-          sendOrderNotificationEmail(order.id).catch((e) =>
-            console.error("[Email] Failed to send order notification:", e)
-          ),
-        ]);
-      });
-
-      console.log("[Paystack Webhook] Order", order.id, "marked as PAID");
+      if (settledNow) {
+        // Send confirmation + store notification emails after the response;
+        // after() keeps the function alive until they finish.
+        after(async () => {
+          await Promise.allSettled([
+            sendOrderConfirmationEmail(order.id).catch((e) =>
+              console.error("[Email] Failed to send order confirmation:", e)
+            ),
+            sendOrderNotificationEmail(order.id).catch((e) =>
+              console.error("[Email] Failed to send order notification:", e)
+            ),
+          ]);
+        });
+        console.log("[Paystack Webhook] Order", order.id, "marked as PAID");
+      }
     }
 
     // ── Handle charge.failed ──────────────────────────────────────────

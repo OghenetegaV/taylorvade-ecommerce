@@ -62,14 +62,16 @@ export async function GET(req: NextRequest) {
     }
 
     // ── Settle (idempotent transaction) ──────────────────────────
-    await prisma.$transaction(async tx => {
-      const fresh = await tx.order.findUnique({ where: { id: order.id } });
-      if (fresh?.paymentStatus === "SUCCESS") return; // webhook already settled it
-
-      await tx.order.update({
-        where: { id: order.id },
-        data: { paymentStatus: "SUCCESS", status: "PAID" },
+    // The conditional update is an atomic claim: only one of this route and the
+    // Paystack webhook can flip the order to SUCCESS, and only that one
+    // decrements stock and sends the emails.
+    const settledNow = await prisma.$transaction(async tx => {
+      const claim = await tx.order.updateMany({
+        where: { id: order.id, paymentStatus: { not: "SUCCESS" } },
+        data:  { paymentStatus: "SUCCESS", status: "PAID" },
       });
+      if (claim.count === 0) return false; // webhook already settled it
+
       for (const item of order.items) {
         await tx.productVariant.update({
           where: { id: item.variantId },
@@ -77,15 +79,18 @@ export async function GET(req: NextRequest) {
         });
       }
       await tx.cartItem.deleteMany({ where: { profileId: order.profileId } });
+      return true;
     });
 
     // after() keeps the function alive until the emails send; failures are logged only.
-    after(async () => {
-      await Promise.allSettled([
-        sendOrderConfirmationEmail(order.id).catch((e) => console.error("[Email] confirmation failed:", e)),
-        sendOrderNotificationEmail(order.id).catch((e) => console.error("[Email] notification failed:", e)),
-      ]);
-    });
+    if (settledNow) {
+      after(async () => {
+        await Promise.allSettled([
+          sendOrderConfirmationEmail(order.id).catch((e) => console.error("[Email] confirmation failed:", e)),
+          sendOrderNotificationEmail(order.id).catch((e) => console.error("[Email] notification failed:", e)),
+        ]);
+      });
+    }
 
     return NextResponse.json({ success: true, data: shape(order) });
   } catch (e) {
