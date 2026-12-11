@@ -1,6 +1,6 @@
 // src/lib/categoryOrder.ts
 // Storefront display order for categories under Men/Women: New Arrival first,
-// then Tops, Bottom, Outerwear, Set, Essential, with Tailoring last. Matched by
+// then Tops, Bottom, Outerwear, Set, Essential, Shoes, with Tailoring last. Matched by
 // keyword (case-insensitive, tolerant of "Bottoms" vs "Bottom" etc.) rather than
 // exact category names, since those are admin-entered free text.
 
@@ -11,6 +11,7 @@ const ORDER_KEYWORDS: RegExp[] = [
   /outer\s*wear/i,
   /^sets?\b/i,
   /essentials?/i,
+  /shoes?|footwear|sneakers?|boots?|loafers?/i,
   /tailor/i,
 ];
 
