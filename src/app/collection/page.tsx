@@ -13,6 +13,11 @@ export const metadata = { title: "Collection — Taylor Vade" };
 
 const GENDER_PATH: Record<string, string> = { WOMEN: "woman", MEN: "man", UNISEX: "unisex" };
 const GENDER_LABEL: Record<string, string> = { WOMEN: "Woman", MEN: "Man", UNISEX: "Unisex" };
+// Shown when a department has no products yet.
+const GENDER_FALLBACK: Record<string, string> = { WOMEN: "/images/women3.jpg", MEN: "/images/men.jpg" };
+// Categories listed even before they have products (with a "Coming soon" tile),
+// in departments that already sell something.
+const ALWAYS_SHOW = /^shoes?$/i;
 
 async function loadDepartments() {
   const genders = ["WOMEN", "MEN", "UNISEX"] as const;
@@ -23,12 +28,16 @@ async function loadDepartments() {
         orderBy: [{ isFeatured: "desc" }, { createdAt: "asc" }],
         include: { images: { where: { isPrimary: true }, take: 1 } },
       });
-      return { gender, image: product?.images[0]?.url ?? null };
+      return {
+        gender,
+        image: product?.images[0]?.url ?? GENDER_FALLBACK[gender] ?? null,
+        comingSoon: !product,
+      };
     })
   );
 }
 
-async function loadCategories() {
+async function loadCategories(liveGenders: Set<string>) {
   const categories = await prisma.category.findMany({
     orderBy: [{ gender: "asc" }, { name: "asc" }],
     include: {
@@ -41,13 +50,14 @@ async function loadCategories() {
     },
   });
   const shoppable = categories
-    .filter(c => c.products.length > 0)
+    .filter(c => c.products.length > 0 || (ALWAYS_SHOW.test(c.name.trim()) && liveGenders.has(c.gender)))
     .map(c => ({
       id: c.id,
       name: c.name,
       slug: c.slug,
       gender: c.gender,
-      image: c.products[0].images[0]?.url ?? null,
+      image: c.products[0]?.images[0]?.url ?? null,
+      comingSoon: c.products.length === 0,
     }));
 
   // Reorder within each gender (New Arrival, Tops, Bottom, Outerwear, Set,
@@ -59,7 +69,8 @@ async function loadCategories() {
 }
 
 export default async function CollectionIndexPage() {
-  const [departments, categories] = await Promise.all([loadDepartments(), loadCategories()]);
+  const departments = await loadDepartments();
+  const categories  = await loadCategories(new Set(departments.filter(d => !d.comingSoon).map(d => d.gender)));
 
   return (
     <div className="bg-white min-h-screen font-serif">
@@ -85,9 +96,12 @@ export default async function CollectionIndexPage() {
                   sizes="(min-width: 768px) 33vw, 100vw" />
               )}
               <div className="absolute inset-0 bg-black/10 group-hover:bg-black/20 transition-colors" />
-              <p className="absolute bottom-5 left-1/2 -translate-x-1/2 text-white text-[16px] tracking-[0.2em] uppercase">
-                {GENDER_LABEL[d.gender]}
-              </p>
+              <div className="absolute bottom-5 inset-x-0 text-center text-white">
+                <p className="text-[16px] tracking-[0.2em] uppercase">{GENDER_LABEL[d.gender]}</p>
+                {d.comingSoon && (
+                  <p className="mt-1 text-[11.5px] tracking-[0.3em] uppercase text-white/80">Coming soon</p>
+                )}
+              </div>
             </div>
           </Link>
         ))}
@@ -103,10 +117,21 @@ export default async function CollectionIndexPage() {
             {categories.map(c => (
               <Link key={c.id} href={`/collections/${GENDER_PATH[c.gender]}?category=${c.slug}`} className="group block">
                 <div className="relative overflow-hidden bg-[#f5f5f4]" style={{ aspectRatio: "3/4" }}>
-                  {c.image && (
+                  {c.image ? (
                     <Image src={c.image} alt={c.name} fill
                       className="object-cover object-top group-hover:scale-[1.03] transition-transform duration-500"
                       sizes="(min-width: 768px) 25vw, 50vw" />
+                  ) : (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#111] text-center
+                      group-hover:bg-[#1a1a1a] transition-colors">
+                      <span className="text-white leading-none"
+                        style={{ fontFamily: "var(--font-script), cursive", fontSize: "clamp(30px, 3.4vw, 44px)" }}>
+                        {c.name}
+                      </span>
+                      {c.comingSoon && (
+                        <span className="mt-3 text-[11px] tracking-[0.32em] uppercase text-[#c9a66b]">Coming soon</span>
+                      )}
+                    </div>
                   )}
                 </div>
                 <p className="mt-3 px-1 text-[13px] tracking-[0.1em] uppercase text-[#111]">
