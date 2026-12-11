@@ -3,6 +3,8 @@ import prisma from "@/lib/prisma";
 import SizeGuideBrowser from "./SizeGuideBrowser";
 
 export const metadata = { title: "Size Guide — Taylor Vade" };
+// Rebuilt at most once a minute, so admin changes show up without a redeploy.
+export const revalidate = 60;
 
 async function loadCharts() {
   const categories = await prisma.category.findMany({

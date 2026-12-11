@@ -55,7 +55,7 @@ export default function WomenComingSoon() {
         </h1>
 
         <p className="mt-6 max-w-[440px] text-[16px] md:text-[17px] leading-[1.7] text-white/80">
-          Our womenswear edit is in the making. Leave your email and you&rsquo;ll be the first to know
+          Our womenswear collection is in the making. Leave your email and you&rsquo;ll be the first to know
           when it drops, plus 30% off your first order.
         </p>
 

@@ -10,6 +10,8 @@ import prisma from "@/lib/prisma";
 import { prepareStorefrontCategories } from "@/lib/categoryOrder";
 
 export const metadata = { title: "Collection — Taylor Vade" };
+// Rebuilt at most once a minute, so admin changes show up without a redeploy.
+export const revalidate = 60;
 
 const GENDER_PATH: Record<string, string> = { WOMEN: "woman", MEN: "man", UNISEX: "unisex" };
 const GENDER_LABEL: Record<string, string> = { WOMEN: "Woman", MEN: "Man", UNISEX: "Unisex" };
