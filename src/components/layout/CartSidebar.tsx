@@ -116,7 +116,7 @@ export default function CartSidebar({ open, onClose, onCountChange, initialTab =
   useEffect(() => {
     if (!open || tab !== "basket") return;
     const inCart = new Set(items.map(i => i.product.id));
-    fetch("/api/products?limit=8&sortBy=createdAt&order=desc")
+    fetch("/api/products?limit=8&sortBy=createdAt&order=asc")
       .then(r => r.json())
       .then(d => {
         if (!d.success) return;

@@ -11,6 +11,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import ProductCard from "./ProductCard";
 import { prepareStorefrontCategories } from "@/lib/categoryOrder";
+import { CLOTHING_SIZES, compareSizes } from "@/lib/sizes";
 
 type Product = {
   id: string; name: string; slug: string; type: string;
@@ -25,13 +26,14 @@ type Product = {
 };
 
 const SORT_OPTIONS = [
+  // Default: upload order, so the owner's first (best) uploads lead the grid.
+  { label: "Featured",            sortBy: "createdAt", order: "asc"  as const },
   { label: "Newest",              sortBy: "createdAt", order: "desc" as const },
   { label: "Price · Low to High", sortBy: "basePrice", order: "asc"  as const },
   { label: "Price · High to Low", sortBy: "basePrice", order: "desc" as const },
   { label: "Name · A–Z",          sortBy: "name",      order: "asc"  as const },
 ];
 
-const ALL_SIZES = ["XS","S","M","L","XL","XXL"];
 const FETCH_LIMIT = 60; // fetch generously; filters run client-side
 
 interface Props { title: string; gender?: "WOMEN" | "MEN" | "UNISEX"; }
@@ -108,6 +110,13 @@ export default function CollectionPage({ title, gender }: Props) {
       if (!seen.has(v.colorLabel)) seen.set(v.colorLabel, v.colorHex ?? null);
     }
     return Array.from(seen.entries());
+  }, [products]);
+
+  // Size filter: clothing sizes always, plus any shoe/other sizes in this list.
+  const sizeOptions = useMemo(() => {
+    const extra = new Set<string>();
+    for (const p of products) for (const v of p.variants) if (!CLOTHING_SIZES.includes(v.size)) extra.add(v.size);
+    return [...CLOTHING_SIZES, ...[...extra].sort(compareSizes)];
   }, [products]);
 
   // ── Client-side filtering ──────────────────────────────────────────
@@ -333,7 +342,7 @@ export default function CollectionPage({ title, gender }: Props) {
           <div>
             <p className="text-[11.5px] tracking-[0.2em] uppercase text-[#999] mb-3">Size</p>
             <div className="grid grid-cols-3 gap-2">
-              {ALL_SIZES.map(size => {
+              {sizeOptions.map(size => {
                 const on = fSizes.includes(size);
                 return (
                   <button key={size} onClick={() => toggleSize(size)}

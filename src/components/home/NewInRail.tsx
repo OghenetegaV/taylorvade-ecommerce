@@ -18,7 +18,7 @@ export default function NewInRail() {
   const [products, setProducts] = useState<Product[]>([]);
 
   useEffect(() => {
-    fetch("/api/products?limit=8&sortBy=createdAt&order=desc")
+    fetch("/api/products?limit=8&sortBy=createdAt&order=asc")
       .then(r => r.json())
       .then(d => { if (d.success) setProducts(d.data.products); })
       .catch(() => {});

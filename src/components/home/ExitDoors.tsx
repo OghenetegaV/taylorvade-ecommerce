@@ -11,8 +11,8 @@ import Link from "next/link";
 import ScrollReveal from "./ScrollReveal";
 
 const DOORS = [
-  { label: "Woman",  sub: "Enter the edit", href: "/collections/woman",  image: "/images/women.jpg" },
   { label: "Man",    sub: "Enter the edit", href: "/collections/man",    image: "/images/men.jpg"   },
+  { label: "Woman",  sub: "Enter the edit", href: "/collections/woman",  image: "/images/women.jpg" },
 ];
 
 export default function ExitDoors() {

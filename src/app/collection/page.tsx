@@ -20,7 +20,7 @@ async function loadDepartments() {
     genders.map(async gender => {
       const product = await prisma.product.findFirst({
         where: { gender, isPublished: true },
-        orderBy: [{ isFeatured: "desc" }, { createdAt: "desc" }],
+        orderBy: [{ isFeatured: "desc" }, { createdAt: "asc" }],
         include: { images: { where: { isPrimary: true }, take: 1 } },
       });
       return { gender, image: product?.images[0]?.url ?? null };
@@ -34,7 +34,7 @@ async function loadCategories() {
     include: {
       products: {
         where: { isPublished: true },
-        orderBy: [{ isFeatured: "desc" }, { createdAt: "desc" }],
+        orderBy: [{ isFeatured: "desc" }, { createdAt: "asc" }],
         take: 1,
         include: { images: { where: { isPrimary: true }, take: 1 } },
       },

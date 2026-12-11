@@ -1,7 +1,7 @@
 // src/app/admin/products/[id]/edit/page.tsx
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, useMemo, use } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft, ArrowRight, Save, Loader2, AlertCircle, CheckCircle2,
@@ -9,8 +9,9 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import {
-  SIZES, MEDIA_ACCEPT, uid, makeSku, uploadProductMedia, withPhotoPrimary,
+  MEDIA_ACCEPT, uid, makeSku, uploadProductMedia, withPhotoPrimary,
 } from "../../productForm";
+import { sizesFor, detectSizeType, compareSizes, type SizeType } from "@/lib/sizes";
 import { isVideoUrl, MAX_VIDEO_MB } from "@/lib/media";
 
 interface Props { params: Promise<{ id: string }> }
@@ -104,8 +105,16 @@ export default function EditProductPage({ params }: Props) {
   const [isPublished,     setIsPublished]     = useState(false);
 
   // Variants & images
-  const [sizeOptions, setSizeOptions] = useState<string[]>(SIZES);
+  const [sizeType,    setSizeType]    = useState<SizeType>("clothing");
   const [colors,      setColors]      = useState<ColorGroup[]>([]);
+  // Sizes shown: the list for this product type, plus any size already ticked
+  // (e.g. "One Size", or clothing sizes after switching to shoes) so nothing
+  // gets dropped on save without the admin seeing it.
+  const sizeOptions = useMemo(() => {
+    const base = sizesFor(sizeType);
+    const ticked = colors.flatMap(c => Object.entries(c.sizes).filter(([, r]) => r.enabled).map(([s]) => s));
+    return [...base, ...[...new Set(ticked)].filter(s => !base.includes(s)).sort(compareSizes)];
+  }, [sizeType, colors]);
   const [images,      setImages]      = useState<ImgEntry[]>([]);
   const [dragOver,    setDragOver]    = useState(false);
   const [urlInput,    setUrlInput]    = useState("");
@@ -206,9 +215,9 @@ export default function EditProductPage({ params }: Props) {
         setIsPublished(p.isPublished ?? false);
 
         const variants: LoadedVariant[] = p.variants ?? [];
-        // Keep any non-standard sizes (e.g. "One Size") the product already uses.
-        const sizes = [...SIZES, ...new Set(variants.map(v => v.size).filter(s => !SIZES.includes(s)))];
-        setSizeOptions(sizes);
+        const t = detectSizeType(variants.map(v => v.size));
+        setSizeType(t);
+        const sizes = sizesFor(t);
         setColors(variants.length ? groupVariants(variants, sizes) : [emptyColor(sizes)]);
         setImages(withPhotoPrimary((p.images ?? []).map((img: { id: string; url: string; isPrimary: boolean }) => ({
           key: img.id, id: img.id, url: img.url, uploading: false, isPrimary: img.isPrimary, video: isVideoUrl(img.url),
@@ -448,6 +457,19 @@ export default function EditProductPage({ params }: Props) {
             Tick a size to add it, untick to remove it. Sizes that have been ordered before can&apos;t be
             removed — set their stock to 0 instead. Changes apply when you click Save Changes.
           </p>
+          <div className="mb-4">
+            <p className={labelClass}>What kind of item is this?</p>
+            <div className="inline-flex rounded-xl border border-slate-200 p-1 bg-slate-50">
+              {([["clothing", "Clothing · XS–XXL"], ["shoes", "Shoes · EU 37–48"]] as const).map(([v, label]) => (
+                <button key={v} type="button" onClick={() => setSizeType(v)}
+                  className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
+                    sizeType === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
+                  }`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="space-y-4">
             {colors.map(color => {
               const enabledSizes = sizeOptions.filter(sz => color.sizes[sz]?.enabled);

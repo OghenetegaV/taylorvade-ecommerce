@@ -322,7 +322,7 @@ export default function CheckoutPage() {
   useEffect(() => {
     if (!cartLoaded) return;
     const inCart = new Set(items.map((i) => i.product.id));
-    fetch("/api/products?limit=8&sortBy=createdAt&order=desc")
+    fetch("/api/products?limit=8&sortBy=createdAt&order=asc")
       .then((r) => r.json())
       .then((d) => {
         if (!d.success) return;

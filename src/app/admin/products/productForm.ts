@@ -7,7 +7,6 @@ import { VIDEO_TYPES, MAX_VIDEO_MB } from "@/lib/media";
 /** File types the media pickers accept. */
 export const MEDIA_ACCEPT = "image/*,video/mp4,video/webm,video/quicktime";
 
-export const SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
 
 export const uid = () => Math.random().toString(36).slice(2, 9);
 

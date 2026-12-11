@@ -13,6 +13,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCurrency } from "@/lib/currency";
+import { compareSizes } from "@/lib/sizes";
 
 type Variant = {
   id: string; size: string; colorLabel: string;
@@ -27,7 +28,6 @@ export interface ProductCardProps {
   variants: Variant[];
 }
 
-const SIZE_ORDER = ["XXS","XS","S","M","L","XL","XXL","2XL","3XL"];
 
 export default function ProductCard({
   id, slug, name, type, basePrice, isNew, images, variants,
@@ -84,7 +84,7 @@ export default function ProductCard({
       stock.set(v.size, (stock.get(v.size) ?? 0) + v.stockQuantity);
     }
     return Array.from(stock.entries()).sort(
-      (a, b) => SIZE_ORDER.indexOf(a[0]) - SIZE_ORDER.indexOf(b[0]),
+      (a, b) => compareSizes(a[0], b[0]),
     );
   }, [variants]);
 

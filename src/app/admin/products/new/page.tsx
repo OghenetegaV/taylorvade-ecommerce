@@ -13,8 +13,9 @@ import {
 } from "lucide-react";
 
 import {
-  SIZES, MEDIA_ACCEPT, uid, makeSku, uploadProductMedia, withPhotoPrimary,
+  MEDIA_ACCEPT, uid, makeSku, uploadProductMedia, withPhotoPrimary,
 } from "../productForm";
+import { CLOTHING_SIZES, SHOE_SIZES, sizesFor, type SizeType } from "@/lib/sizes";
 import { isVideoUrl, MAX_VIDEO_MB } from "@/lib/media";
 
 // ── Constants ────────────────────────────────────────────────────────────────
@@ -45,7 +46,7 @@ function emptyColor(): ColorEntry {
     label: "",
     hex:   "#8B7355",
     sizes: Object.fromEntries(
-      SIZES.map(s => [s, { enabled: false, stock: "10", sku: "" }])
+      [...CLOTHING_SIZES, ...SHOE_SIZES].map(s => [s, { enabled: false, stock: "10", sku: "" }])
     ),
   };
 }
@@ -150,6 +151,19 @@ export default function NewProductPage() {
   const [isNew,       setIsNew]       = useState(true);
   const [isFeatured,  setIsFeatured]  = useState(false);
 
+  // Clothing (XS–XXL) or shoes (EU 37–48): decides which sizes can be ticked.
+  const [sizeType, setSizeType] = useState<SizeType>("clothing");
+  const sizeList = sizesFor(sizeType);
+  function changeSizeType(next: SizeType) {
+    if (next === sizeType) return;
+    setSizeType(next);
+    // Untick everything so no hidden sizes from the other list get saved.
+    setColors(prev => prev.map(c => ({
+      ...c,
+      sizes: Object.fromEntries(Object.entries(c.sizes).map(([k, v]) => [k, { ...v, enabled: false }])),
+    })));
+  }
+
   useEffect(() => {
     fetch("/api/admin/categories").then(r => r.json()).then(d => {
       if (d.success) setCategories(d.data);
@@ -227,11 +241,11 @@ export default function NewProductPage() {
       if (c.key !== key) return c;
       return {
         ...c,
-        sizes: Object.fromEntries(SIZES.map(s => [s, {
+        sizes: { ...c.sizes, ...Object.fromEntries(sizeList.map(s => [s, {
           ...c.sizes[s],
           enabled: true,
           sku: c.sizes[s].sku || makeSku(name, c.label, s),
-        }])),
+        }])) },
       };
     }));
   }
@@ -240,10 +254,10 @@ export default function NewProductPage() {
       if (c.key !== key) return c;
       return {
         ...c,
-        sizes: Object.fromEntries(SIZES.map(s => [s, {
+        sizes: { ...c.sizes, ...Object.fromEntries(sizeList.map(s => [s, {
           ...c.sizes[s],
           sku: c.sizes[s].enabled ? makeSku(name, c.label, s) : c.sizes[s].sku,
-        }])),
+        }])) },
       };
     }));
   }
@@ -291,7 +305,7 @@ export default function NewProductPage() {
       if (colors.length === 0) return "Add at least one colour.";
       for (const c of colors) {
         if (!c.label.trim()) return "Every colour needs a name.";
-        const enabled = SIZES.filter(sz => c.sizes[sz].enabled);
+        const enabled = sizeList.filter(sz => c.sizes[sz].enabled);
         if (enabled.length === 0) return `Select at least one size for "${c.label}".`;
         for (const sz of enabled) {
           if (!c.sizes[sz].sku.trim()) return `SKU missing for ${c.label} / ${sz}.`;
@@ -328,7 +342,7 @@ export default function NewProductPage() {
     setError(null);
 
     const variants = colors.flatMap(c =>
-      SIZES.filter(sz => c.sizes[sz].enabled).map(sz => ({
+      sizeList.filter(sz => c.sizes[sz].enabled).map(sz => ({
         colorLabel:    c.label.trim(),
         colorHex:      c.hex,
         size:          sz,
@@ -364,7 +378,7 @@ export default function NewProductPage() {
   }
 
   const totalVariants = colors.reduce(
-    (n, c) => n + SIZES.filter(sz => c.sizes[sz].enabled).length, 0
+    (n, c) => n + sizeList.filter(sz => c.sizes[sz].enabled).length, 0
   );
 
   // ── Render ─────────────────────────────────────────────────────────
@@ -553,8 +567,22 @@ export default function NewProductPage() {
               </p>
             </div>
 
+            <div>
+              <p className={labelClass}>What kind of item is this?</p>
+              <div className="inline-flex rounded-xl border border-slate-200 p-1 bg-slate-50">
+                {([["clothing", "Clothing · XS–XXL"], ["shoes", "Shoes · EU 37–48"]] as const).map(([v, label]) => (
+                  <button key={v} type="button" onClick={() => changeSizeType(v)}
+                    className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
+                      sizeType === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
+                    }`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {colors.map((color, ci) => {
-              const enabledSizes = SIZES.filter(sz => color.sizes[sz].enabled);
+              const enabledSizes = sizeList.filter(sz => color.sizes[sz].enabled);
               return (
                 <div key={color.key} className="border border-slate-200 rounded-2xl p-4 space-y-4">
                   {/* Colour header */}
@@ -598,7 +626,7 @@ export default function NewProductPage() {
                       </div>
                     </div>
                     <div className="grid grid-cols-6 gap-2">
-                      {SIZES.map(sz => {
+                      {sizeList.map(sz => {
                         const on = color.sizes[sz].enabled;
                         return (
                           <button key={sz} type="button" onClick={() => toggleSize(color.key, sz)}

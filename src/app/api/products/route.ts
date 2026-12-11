@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     // Callers send `sortBy` (older ones `sort`). Only these fields are sortable.
     const sortParam = searchParams.get("sortBy") ?? searchParams.get("sort") ?? "createdAt";
     const sortBy    = SORTABLE.includes(sortParam) ? sortParam : "createdAt";
-    const order: Prisma.SortOrder = searchParams.get("order") === "asc" ? "asc" : "desc";
+    const order: Prisma.SortOrder = searchParams.get("order") === "desc" ? "desc" : "asc";
     const page      = Math.max(1, parseInt(searchParams.get("page") ?? "1") || 1);
     // The collection page fetches 60 and filters client-side, so allow that.
     const limit     = Math.min(60, Math.max(1, parseInt(searchParams.get("limit") ?? "24") || 24));
@@ -55,7 +55,7 @@ const where: Prisma.ProductWhereInput = {      isPublished: true,
         skip,
         take: limit,
         // Secondary key keeps the order stable when prices or names tie.
-        orderBy: [{ [sortBy]: order }, { createdAt: "desc" }],
+        orderBy: [{ [sortBy]: order }, { createdAt: "asc" }],
         include: {
           categories: { select: { id: true, name: true, slug: true } },
           images: {

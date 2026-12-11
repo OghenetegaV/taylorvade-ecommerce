@@ -5,8 +5,8 @@ import Image from "next/image";
 import Link from "next/link";
 
 const SLIDES = [
-  { src: "/images/women3.jpg", alt: "Taylor Vade Woman", href: "/collections/woman" },
   { src: "/images/men.jpg",   alt: "Taylor Vade Man",   href: "/collections/man"   },
+  { src: "/images/women3.jpg", alt: "Taylor Vade Woman", href: "/collections/woman" },
 ];
 
 const SLIDE_MS = 4500;
@@ -66,7 +66,7 @@ export default function HeroSection() {
       {/* ── Desktop: split panels with clip reveals ── */}
       <div className="absolute top-0 left-0 w-[calc(50%+2px)] h-full overflow-hidden hidden md:block">
         <Link 
-          href="/collections/woman"
+          href="/collections/man"
           className="relative block w-full h-full cursor-pointer"
           style={{
             clipPath:   mounted ? "inset(0 0 0% 0)" : "inset(0 0 100% 0)",
@@ -74,14 +74,14 @@ export default function HeroSection() {
             transition: "clip-path 1.3s cubic-bezier(0.16,1,0.3,1), transform 1.6s cubic-bezier(0.16,1,0.3,1)",
           }}
         >
-          <Image src="/images/women3.jpg" alt="Taylor Vade Woman" fill priority
+          <Image src="/images/men.jpg" alt="Taylor Vade Man" fill priority
             className="object-cover object-top" sizes="50vw" />
         </Link>
       </div>
 
       <div className="absolute top-0 right-0 w-[calc(50%+2px)] h-full overflow-hidden hidden md:block">
         <Link 
-          href="/collections/man"
+          href="/collections/woman"
           className="relative block w-full h-full cursor-pointer"
           style={{
             clipPath:   mounted ? "inset(0% 0 0 0)" : "inset(100% 0 0 0)",
@@ -89,7 +89,7 @@ export default function HeroSection() {
             transition: "clip-path 1.3s cubic-bezier(0.16,1,0.3,1) 0.15s, transform 1.6s cubic-bezier(0.16,1,0.3,1) 0.15s",
           }}
         >
-          <Image src="/images/men.jpg" alt="Taylor Vade Man" fill priority
+          <Image src="/images/women3.jpg" alt="Taylor Vade Woman" fill priority
             className="object-cover object-top" sizes="50vw" />
         </Link>
       </div>
@@ -142,15 +142,15 @@ export default function HeroSection() {
             transition: "opacity 0.9s ease 1.05s, transform 0.9s cubic-bezier(0.16,1,0.3,1) 1.05s",
           }}
         >
-          <Link href="/collections/woman"
-            className="text-[13.5px] md:text-[14.5px] tracking-[0.14em] uppercase font-serif text-white
-              border-b border-white/60 pb-1 hover:border-white transition-colors duration-300">
-            Shop Woman
-          </Link>
           <Link href="/collections/man"
             className="text-[13.5px] md:text-[14.5px] tracking-[0.14em] uppercase font-serif text-white
               border-b border-white/60 pb-1 hover:border-white transition-colors duration-300">
             Shop Man
+          </Link>
+          <Link href="/collections/woman"
+            className="text-[13.5px] md:text-[14.5px] tracking-[0.14em] uppercase font-serif text-white
+              border-b border-white/60 pb-1 hover:border-white transition-colors duration-300">
+            Shop Woman
           </Link>
         </div>
       </div>

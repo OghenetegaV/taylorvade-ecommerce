@@ -9,8 +9,8 @@ import type { Metadata } from "next";
 import ProductPage from "@/components/ProductPage";
 import prisma from "@/lib/prisma";
 import { isVideoUrl } from "@/lib/media";
+import { compareSizes } from "@/lib/sizes";
 
-const SIZE_ORDER = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL", "One Size"];
 
 // Single source of truth for loading a product + its "selected for you" list.
 async function loadProduct(slug: string) {
@@ -40,7 +40,7 @@ async function loadProduct(slug: string) {
       id: { not: product.id },
     },
     take: 6,
-    orderBy: { createdAt: "desc" },
+    orderBy: { createdAt: "asc" },
     include: {
       images: { where: { isPrimary: true }, take: 1 },
     },
@@ -51,7 +51,7 @@ async function loadProduct(slug: string) {
   const shopTheLookPool = await prisma.product.findMany({
     where: { isPublished: true, id: { not: product.id } },
     take: 20,
-    orderBy: { createdAt: "desc" },
+    orderBy: { createdAt: "asc" },
     include: {
       images: { where: { isPrimary: true }, take: 1 },
     },
@@ -130,11 +130,7 @@ export default async function ProductRoute({
   // Unique sizes, sorted.
   const sizes: string[] = [
     ...new Set<string>(product.variants.map((v: any) => v.size as string)),
-  ].sort((a, b) => {
-    const ai = SIZE_ORDER.indexOf(a);
-    const bi = SIZE_ORDER.indexOf(b);
-    return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
-  });
+  ].sort(compareSizes);
 
   const relatedItems = selectedForYou.map((p: any) => ({
     slug: p.slug,
